@@ -958,7 +958,7 @@ def test_custom_timeout():
 SELL_DAY = {
     "symbol": "SPY",
     "session": "2026-10-16",
-    "spot": 772.255,
+    "spot": 700.0,
     "quoted_at": "2026-10-16T13:35:00Z",
     "legs_indicative": False,
     "windows": [
@@ -970,8 +970,8 @@ SELL_DAY = {
                 {
                     "structure": "short_put",
                     "exit": "expiry",
-                    "legs": [{"side": "sell", "quantity": 1, "type": "put", "strike": 769, "delta": -0.19, "bid": 0.39, "ask": 0.4}],
-                    "mid_credit": 0.395,
+                    "legs": [{"side": "sell", "quantity": 1, "type": "put", "strike": 697, "delta": -0.2, "bid": 0.5, "ask": 0.6}],
+                    "mid_credit": 0.55,
                 }
             ],
         },
@@ -986,7 +986,7 @@ SELL_DAY = {
 def test_sell_window_calls_route_and_returns_the_answer(fa):
     responses.get(f"{BASE}/v1/strategies/sell-window/SPY", json=SELL_DAY)
     answer = fa.sell_window("SPY")
-    assert answer["windows"][0]["candidates"][0]["legs"][0]["strike"] == 769
+    assert answer["windows"][0]["candidates"][0]["legs"][0]["strike"] == 697
     assert "expiry" not in answer["windows"][3]
     assert "?" not in responses.calls[0].request.url
 
@@ -1004,7 +1004,7 @@ def test_sell_window_below_required_plan_raises_tier_restricted(fa):
 
 # ── Expiry impact / strike dependency ───────────────────────────────
 #
-# Fixtures are real production responses captured 2026-11-19 (lists trimmed).
+# Fixtures contain synthetic values for response-shape tests.
 
 FIXTURES = Path(__file__).parent / "fixtures"
 
@@ -1022,21 +1022,21 @@ def test_expiry_impact_sends_expiry_and_limit_and_returns_every_level(fa):
     assert responses.calls[0].request.url == f"{BASE}/v1/exposure/expiry-impact/SPY?expiry=2026-11-19&limit=3"
     assert result["selected_expiry"] == "2026-11-19"
     assert result["available_expiries"][1] == "2026-11-20"
-    assert result["current"]["contract_count"] == 9891
+    assert result["current"]["contract_count"] == 9000
     assert result["excluding_expiry"]["status"] == "available"
     assert "status" not in result["current"]
-    assert result["impact"]["removed_gross_share_pct"] == pytest.approx(4.374061987278384)
+    assert result["impact"]["removed_gross_share_pct"] == pytest.approx(4.0)
     assert result["impact"]["net_sign_changed"] is False
-    assert result["impact"]["largest_gross_reductions"][0]["strike"] == 740
+    assert result["impact"]["largest_gross_reductions"][0]["strike"] == 705
     assert result["impact"]["strongest_remaining_concentrations"][1]["excluded_net_gex_usd"] < 0
     assert result["strikes"][0]["excluded_gross_gex_usd"] == 0
     assert result["facts"][0]["supporting_values"]["expiry"] == "2026-11-19"
-    assert result["facts"][1]["supporting_values"]["remaining_contract_count"] == 9738
-    assert result["reasons"][0]["contract_count"] == 600
+    assert result["facts"][1]["supporting_values"]["remaining_contract_count"] == 8850
+    assert result["reasons"][0]["contract_count"] == 500
     assert result["reasons"][2]["contract_count"] is None
     assert result["oi_as_of"] is None
-    assert result["observed_max_strike"] == 1480
-    assert result["data_as_of"]["node"] == "fa4"
+    assert result["observed_max_strike"] == 1100
+    assert result["data_as_of"]["node"] == "api-1"
     assert result["endpoint_version"] == "2026.09.30"
 
 
@@ -1062,15 +1062,15 @@ def test_strike_dependency_returns_every_level(fa):
 
     assert responses.calls[0].request.url == f"{BASE}/v1/exposure/strike-dependency/SPY?strike=670"
     assert result["strike"] == 670
-    assert result["contract_count"] == 48
+    assert result["contract_count"] == 50
     assert result["by_expiry"][0]["valuation_cutoff_at"] == "2026-11-19T21:00:00Z"
     assert result["by_expiry"][0]["settlement_at"] is None
-    assert result["by_expiry"][1]["share_of_strike_gross_pct"] == pytest.approx(4.203198667972151)
+    assert result["by_expiry"][1]["share_of_strike_gross_pct"] == pytest.approx(4.0)
     assert result["by_expiry"][2]["calendar_days_to_expiry"] == 4
     assert result["dominant_expiry"] == "2026-12-18"
-    assert result["dominant_expiry_share_pct"] == pytest.approx(22.973602773735948)
+    assert result["dominant_expiry_share_pct"] == pytest.approx(25.0)
     assert result["analysis_type"] == "strike_attribution"
-    assert result["data_as_of"]["node"] == "fa4"
+    assert result["data_as_of"]["node"] == "api-1"
 
 
 @pytest.mark.parametrize(

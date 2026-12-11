@@ -977,7 +977,8 @@ class MaxPainResponse(TypedDict, total=False):
 #
 # Dual-mode auth:
 #   - Authenticated (with API key): live, current-minute snapshot.
-#   - Unauthenticated: previous-day cached snapshot (free preview tier).
+#   - Unauthenticated: previous trading session's snapshot (free preview
+#     tier).
 #
 # Hedging-estimate sign convention DIFFERS from /v1/exposure/zero-dte:
 #   - On stock_summary, ``hedging_estimate.spot_*_1pct.dealer_shares`` is a
@@ -1083,7 +1084,7 @@ class StockSummaryOptionsFlow(TypedDict, total=False):
     # Total put open interest across the chain.
     total_put_oi: Optional[int]
     # Total call volume traded so far in the session (live) or for the
-    # cached day (unauthenticated).
+    # snapshot's session (unauthenticated).
     total_call_volume: Optional[int]
     # Total put volume traded so far in the session.
     total_put_volume: Optional[int]
@@ -1363,7 +1364,7 @@ class StockSummaryResponse(TypedDict, total=False):
     - **Authenticated** (with API key): live, current-minute snapshot.
       Pricing reflects the most recent quote tick; all derived numbers
       are computed against that spot.
-    - **Unauthenticated**: previous-day cached snapshot, served as a
+    - **Unauthenticated**: previous trading session's snapshot, served as a
       free preview tier — the response shape is identical but ``as_of``
       is the prior trading day's close. Useful for demos / docs / LLM
       tool-call examples without burning a key.
@@ -2827,7 +2828,7 @@ class ScreenerResponse(TypedDict, total=False):
 #   * **Raw flow data** (``/v1/flow/options/*``, ``/v1/flow/stocks/*``) — the
 #     underlying trade tape: per-trade prints, blocks, per-minute history
 #     buckets, cumulative net-flow series, and cross-symbol leaderboards /
-#     outliers. These are proxied verbatim from the ingest tier, so the wire
+#     outliers. These return the raw trade-flow JSON as is, so the wire
 #     keys are **camelCase** (preserved here exactly, NOT pythonised) and
 #     timestamps are ISO-8601 UTC strings. Requires the Alpha plan.
 #
@@ -3162,7 +3163,7 @@ class FlowLiveResponse(TypedDict, total=False):
     flow_adjusted_dealer_risk: FlowAdjustedDealerRisk
 
 
-# ── Raw flow data (camelCase wire keys, proxied from the ingest tier) ────────
+# ── Raw flow data (camelCase wire keys) ────────
 
     # Response envelope, present on every successful response.
     endpoint_version: str
@@ -3584,7 +3585,7 @@ class FlowOptionLeaderboardResponse(TypedDict, total=False):
     """Cross-symbol option-flow leaderboard from
     ``GET /v1/flow/options/leaderboard``.
 
-    Top ``n`` net-dollar buyers and sellers over the window. Cached ~30s.
+    Top ``n`` net-dollar buyers and sellers over the window.
     Requires the Alpha plan.
     """
 
@@ -3643,7 +3644,8 @@ class FlowOutlierRow(TypedDict, total=False):
 
 class FlowOptionOutliersResponse(TypedDict, total=False):
     """Cross-symbol option-flow outliers from
-    ``GET /v1/flow/options/outliers``. Cached ~30s. Requires Alpha.
+    ``GET /v1/flow/options/outliers``.
+    Requires Alpha.
     """
 
     # When the snapshot was generated (ISO-8601 UTC).
@@ -3691,7 +3693,8 @@ class FlowStockLeaderRow(TypedDict, total=False):
 
 class FlowStockLeaderboardResponse(TypedDict, total=False):
     """Cross-symbol stock-flow leaderboard from
-    ``GET /v1/flow/stocks/leaderboard``. Cached ~30s. Requires Alpha.
+    ``GET /v1/flow/stocks/leaderboard``.
+    Requires Alpha.
     """
 
     # When the snapshot was generated (ISO-8601 UTC).
@@ -3712,7 +3715,8 @@ class FlowStockLeaderboardResponse(TypedDict, total=False):
 
 class FlowStockOutliersResponse(TypedDict, total=False):
     """Cross-symbol stock-flow outliers from
-    ``GET /v1/flow/stocks/outliers``. Cached ~30s. Requires Alpha.
+    ``GET /v1/flow/stocks/outliers``.
+    Requires Alpha.
     """
 
     # When the snapshot was generated (ISO-8601 UTC).
@@ -5091,7 +5095,7 @@ class VixStateResponse(TypedDict, total=False):
 # ─── Universe ────────────────────────────────────────────────────────────────
 #
 # Typed model for ``GET /v1/universe`` (public). Curated tier-1 / tier-2
-# symbol directory the screener loop keeps pre-warmed.
+# symbol directory the screener covers.
 
     # Response envelope, present on every successful response.
     endpoint_version: str
@@ -5099,12 +5103,12 @@ class VixStateResponse(TypedDict, total=False):
 
 
 class UniverseSymbol(TypedDict, total=False):
-    """One universe symbol with its tier + pre-warm flag."""
+    """One universe symbol with its tier and ``is_pre_warmed`` flag."""
 
     symbol: Optional[str]
-    # 1 = high-traffic loop (fast refresh); 2 = remaining curated symbols.
+    # 1 = high-traffic symbols; 2 = remaining curated symbols.
     tier: Optional[int]
-    # Currently always ``True`` — the screener loop keeps members populated.
+    # Currently always ``True`` for every universe member.
     is_pre_warmed: Optional[bool]
 
 
@@ -5434,7 +5438,7 @@ class FlowStockBarsResponse(TypedDict, total=False):
     resolution: str
     minutes: int
     count: int
-    # Oldest 1-second bucket in the ring (UTC), or ``None`` when no history.
+    # Oldest available 1-second bucket (UTC), or ``None`` when no history.
     dataStartUtc: Optional[str]
     bars: List[FlowStockBar]
 

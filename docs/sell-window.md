@@ -42,6 +42,8 @@ curl "https://lab.flashalpha.com/v1/strategies/sell-window/SPY" \
 
 A skip day:
 
+> Sample response, trimmed. Values are illustrative, not market data. Your key returns live numbers in the same shape.
+
 ```json
 {
   "symbol": "SPY",
@@ -57,19 +59,21 @@ A skip day:
 
 A sell day (one window and one trade shown):
 
+> Sample response, trimmed. Values are illustrative, not market data. Your key returns live numbers in the same shape.
+
 ```json
 {
   "symbol": "SPY",
   "session": "2026-10-16",
-  "spot": 772.255,
+  "spot": 700.0,
   "quoted_at": "2026-10-16T13:35:00Z",
   "legs_indicative": false,
   "windows": [
     { "expiry": "2026-10-16", "days_to_expiry": 0, "action": "sell",
       "candidates": [
         { "structure": "short_put", "exit": "expiry",
-          "legs": [ { "side": "sell", "quantity": 1, "type": "put", "strike": 769, "delta": -0.19, "bid": 0.39, "ask": 0.4 } ],
-          "mid_credit": 0.395 }
+          "legs": [ { "side": "sell", "quantity": 1, "type": "put", "strike": 697, "delta": -0.2, "bid": 0.5, "ask": 0.6 } ],
+          "mid_credit": 0.55 }
       ] }
   ]
 }

@@ -4,14 +4,13 @@ Real-time options exposure analytics. Live gamma (GEX), delta (DEX), vanna (VEX)
 
 > 📖 **Canonical, always-current docs:** https://flashalpha.com/docs · 🔑 [Get a free API key](https://flashalpha.com) · 🧪 [Interactive playground](https://lab.flashalpha.com/swagger)
 
-> ⚠️ **`gamma_flip` is nullable.** A dealer gamma flip is only published when the level
-> is well-determined, which is a minority of chains. When it is withheld, `gamma_flip`
-> (and `live_gamma_flip` on the flow endpoints) is `null`, `regime` is `"unknown"`, and
-> the sibling `gamma_flip_status` string carries the reason code. Only
-> `gamma_flip_status == "available"` guarantees a number — treat every other value,
-> including codes added in future, as "no level published". Note that the flow endpoints
-> pair `live_gamma_flip` with a status field named plainly `gamma_flip_status`, not
-> `live_gamma_flip_status`. The examples below all show the `"available"` case.
+> ⚠️ **Check `gamma_flip_status` before using `gamma_flip`.** Use `gamma_flip` (and
+> `live_gamma_flip` on the flow endpoints) as a level only when `gamma_flip_status` is
+> `"available"`. Any other value, including codes added in future, means the level is
+> unverified or missing: the flip field can still hold a number, or it can be `null`.
+> The flow endpoints pair `live_gamma_flip` with a status field named plainly
+> `gamma_flip_status`, not `live_gamma_flip_status`. The examples below all show the
+> `"available"` case.
 
 ---
 
@@ -31,13 +30,15 @@ Enter your API key in the **Authorize** button at the top, then expand any endpo
 
 **2. Make your first call:**
 
+With `FLASHALPHA_API_KEY` set to your key, replace `YYYY-MM-DD` with an expiry after today from `GET /v1/options/AAPL`.
+
 ```bash
-curl -H "X-Api-Key: YOUR_API_KEY" https://lab.flashalpha.com/v1/exposure/gex/SPY
+curl -H "X-Api-Key: $FLASHALPHA_API_KEY" "https://lab.flashalpha.com/v1/exposure/gex/AAPL?expiration=YYYY-MM-DD"
 ```
 
 **3. Explore the response** — you'll get gamma exposure by strike with OI, volume, and day-over-day changes.
 
-That's it. Every US equity and ETF symbol is supported. Data is fetched on-demand with a 15-second cache.
+That's it. A Free key can request GEX for stocks such as AAPL, one later expiry per call. ETFs and index symbols need Basic or higher. Whole-chain and same-day GEX need Growth or higher. Data is fetched on-demand. Paid plans serve live data. A Free API key gets delayed data.
 
 ---
 
@@ -65,7 +66,7 @@ https://lab.flashalpha.com/v1/symbols?apiKey=YOUR_API_KEY
 - [`GET /optionquote/{ticker}`](#get-optionquoteticker) — Option quotes with greeks `Growth+`
 - [`GET /v1/surface/{symbol}`](#get-v1surfacesymbol) — Vol surface grid `Public`
 - [`GET /v1/surface/svi/{symbol}`](#get-v1surfacesvisymbol) — Live SVI parameters per expiry `Alpha+`
-- [`GET /v1/stock/{symbol}/summary`](#get-v1stocksymbolsummary) — Comprehensive stock summary `Public` (cached) / `Free+` (live)
+- [`GET /v1/stock/{symbol}/summary`](#get-v1stocksymbolsummary) — Comprehensive stock summary `Public` (previous session's snapshot) / `Free+` (live)
 
 ### Exposure Analytics
 
@@ -102,7 +103,7 @@ https://lab.flashalpha.com/v1/symbols?apiKey=YOUR_API_KEY
 
 ### Flow Analytics
 
-Simulation-aware exposure that reflects intraday position changes (not just morning-broadcast settled OI). Pure additive layer — every `/v1/exposure/*` endpoint is unaffected. See [Flow vs Exposure](#flow-vs-exposure) for the difference.
+Simulation-aware exposure that reflects intraday position changes (not only morning-broadcast settled OI). Pure additive layer — every `/v1/exposure/*` endpoint is unaffected. See [Flow vs Exposure](#flow-vs-exposure) for the difference.
 
 - [`GET /v1/flow/levels/{symbol}`](#get-v1flowlevelssymbol) — Live gamma flip + call/put walls + max pain `Growth+`
 - [`GET /v1/flow/pin-risk/{symbol}`](#get-v1flowpin-risksymbol) — Live pin-risk score with full breakdown `Growth+`
@@ -117,7 +118,7 @@ Simulation-aware exposure that reflects intraday position changes (not just morn
 
 ### Raw Flow Data
 
-Alpha-only trade-flow proxy endpoints. These return pass-through JSON from the ingest service and use `camelCase` field names.
+Alpha-only raw trade-flow endpoints. These return raw trade-flow JSON and use `camelCase` field names.
 
 - [`GET /v1/flow/options/{symbol}/recent`](#get-v1flowoptionssymbolrecent) — Recent option trades by underlying `Alpha+`
 - [`GET /v1/flow/options/{symbol}/summary`](#get-v1flowoptionssymbolsummary) — Option trade-flow totals by underlying `Alpha+`
@@ -219,7 +220,7 @@ Every authenticated response includes rate limit headers:
 
 | Plan | Daily Requests | Access |
 |------|---------------|--------|
-| Free | 5 | Stock quotes, gamma exposure by strike (GEX, levels), BSM greeks, IV solver, tickers, options meta, symbols, surface, stock summary (cached for unauthenticated, live for authenticated) |
+| Free | 5 | Stock quotes, gamma exposure by strike (GEX, levels), BSM greeks, IV solver, tickers, options meta, symbols, surface, stock summary (previous session's snapshot for unauthenticated, live for authenticated) |
 | Basic | 250 | Everything in Free + delta/vanna/charm exposure (DEX/VEX/CHEX) + index symbols + max pain analysis |
 | Growth | 2,500 | + Exposure summary, narrative, history, 0DTE analytics, volatility analytics, option quotes, full-chain GEX (no expiry filter), Kelly sizing, **flow analytics** (`/v1/flow/levels`, `/pin-risk`, `/summary`, `/gex`, `/dex`, `/dealer-risk`) |
 | Alpha | Unlimited | + Advanced volatility (SVI, variance surfaces, arbitrage detection, greeks surfaces, var swap), VRP analytics (risk premium, z-score, percentile, directional VRP, term structure, GEX/vanna-conditioned regime, strategy suitability scores, dealer flow risk, macro context), SVI-smoothed IV on option quotes, **raw OI simulator state** (`/v1/flow/oi`), **flow bundle** (`/v1/flow/live`), **unusual-flow signal feed** (`/v1/flow/signals`), and raw option/stock flow data (`/v1/flow/options/*`, `/v1/flow/stocks/*`) |
@@ -338,9 +339,9 @@ curl -H "X-Api-Key: YOUR_API_KEY" \
 
 ## `GET /v1/surface/{symbol}`
 
-Returns the cached volatility surface grid for a symbol. **Public endpoint — no authentication required.**
+Returns the volatility surface grid for a symbol. **Public endpoint — no authentication required.**
 
-The surface is pre-computed from SVI fits and cached in the database. Updated periodically during market hours.
+The grid uses SVI fits.
 
 ### Parameters
 
@@ -356,7 +357,7 @@ curl https://lab.flashalpha.com/v1/surface/SPY
 
 ### Response `200`
 
-Returns the cached JSON response containing the vol surface grid data.
+Returns the JSON response containing the vol surface grid data.
 
 ### Errors
 
@@ -372,7 +373,7 @@ Returns a comprehensive stock summary: price, ATM IV, historical volatility, vol
 
 **Dual access:**
 - **Authenticated** — returns live, real-time data computed on the spot
-- **Unauthenticated (no API key)** — returns the previous day's cached snapshot from the database (populated daily at market open)
+- **Unauthenticated (no API key)** — returns the previous trading session's snapshot
 
 ### Parameters
 
@@ -502,7 +503,7 @@ curl "https://lab.flashalpha.com/v1/stock/SPY/summary"
 | `volatility.iv_term_structure` | IV at ATM for each active expiration (filtered to 5–200% to exclude bad SVI fits) |
 | `options_flow` | Aggregate OI, volume, and put/call ratios across all active expirations |
 | `exposure.net_gex/dex/vex/chex` | Net gamma/delta/vanna/charm exposure |
-| `exposure.gamma_flip` | Strike where net GEX crosses zero; `null` when no level is published |
+| `exposure.gamma_flip` | Strike where net GEX crosses zero. Use it as a level only when `gamma_flip_status` is `"available"`. Any other status means the level is unverified or missing. |
 | `exposure.gamma_flip_status` | `"available"` when a level is published, otherwise the reason code it was withheld (`no_boundary`, `insufficient_local_coverage`, `insufficient_quote_quality`, `sensitive_root`, `uncertain_root_path`, `stored_sign_mismatch`, `search_budget`, `quality_budget`). Treat anything other than `"available"` as no level published |
 | `exposure.call_wall` / `put_wall` | Strikes with highest call/put GEX concentration |
 | `exposure.max_pain` | Strike where total option holder loss is maximized |
@@ -522,14 +523,14 @@ curl "https://lab.flashalpha.com/v1/stock/SPY/summary"
 
 | Status | Description |
 |--------|-------------|
-| `404` | No data for symbol (authenticated) or no cached snapshot (unauthenticated) |
+| `404` | No data for symbol (authenticated) or no snapshot available (unauthenticated) |
 
 ### Notes
 
-- Unauthenticated responses are cached daily at 9:31 AM ET and reflect the previous trading day's data
+- Unauthenticated responses show the previous trading session's snapshot
 - Macro fields (`vix`, `vvix`, etc.) may be `null` if the external data source is unavailable
 - `exposure` is `null` if no options/greeks data is loaded for the symbol
-- HV is computed from Yahoo Finance historical closes using annualized log-return standard deviation (√252)
+- HV is computed from daily closes using annualized log-return standard deviation (√252)
 - `skew_25d` uses SVI-parameterized vol surface; k_25d ≈ ±σ√t × 0.675 (inverse normal of 0.25)
 - `vix_futures.basis` is approximated from VIX3M vs VIX spot (not actual futures prices)
 - `top_strikes` returns up to 5 strikes sorted by absolute net GEX
@@ -833,7 +834,7 @@ curl -H "X-Api-Key: YOUR_API_KEY" \
 
 | Field | Description |
 |-------|-------------|
-| `gamma_flip` | Price where net GEX crosses zero — above = positive gamma, below = negative; `null` when no level is published |
+| `gamma_flip` | Price where net GEX crosses zero — above = positive gamma, below = negative. Use it as a level only when `gamma_flip_status` is `"available"`. Any other status means the level is unverified or missing. |
 | `gamma_flip_status` | `"available"` when a level is published, otherwise the reason code it was withheld (`no_boundary`, `insufficient_local_coverage`, `insufficient_quote_quality`, `sensitive_root`, `uncertain_root_path`, `stored_sign_mismatch`, `search_budget`, `quality_budget`). Treat anything other than `"available"` as no level published |
 | `call_wall` | Strike with highest call GEX — acts as resistance |
 | `put_wall` | Strike with highest put GEX — acts as support |
@@ -1122,7 +1123,7 @@ curl -H "X-Api-Key: YOUR_API_KEY" \
 | `metadata.snapshot_age_seconds` | Seconds since the most recent contract update — staleness check for the whole snapshot |
 | `metadata.chain_contract_count` | Number of 0DTE contracts feeding the response |
 | `metadata.data_quality_score` | 0-100. Penalises NaN greeks, missing IV, and stale snapshots |
-| `metadata.greek_smoothness_score` | 0-100. Mean absolute consecutive-strike IV diff across strikes within the requested `strike_range` window (not the full chain), mapped to 0-100. Proxy for greek stability — without intraday history we can't measure true instability, so high score = smooth IV curve at this snapshot, not necessarily a stable surface over time |
+| `metadata.greek_smoothness_score` | 0-100. Mean absolute consecutive-strike IV diff across strikes within the requested `strike_range` window (not the full chain), mapped to 0-100. Proxy for greek stability: a high score means a smooth IV curve at this snapshot, not necessarily a stable surface over time |
 
 ### Per-strike fields
 
@@ -1180,7 +1181,7 @@ If the symbol has no 0DTE expiry today (e.g. SPY on Tuesday/Thursday):
 
 Unified per-strike rowset joining GEX, DEX, VEX, CHEX, and DAG (delta-adjusted gamma)
 in one response, plus chain totals, the Line-in-the-Sand inflection strike, all
-gamma peaks (not just the single wall), and OPEX / triple-witching flags when an
+gamma peaks (not only the single wall), and OPEX / triple-witching flags when an
 expiration filter is supplied.
 
 **Requires Growth plan or higher.**
@@ -1549,7 +1550,7 @@ curl -H "X-Api-Key: YOUR_API_KEY" \
 | Field | Description |
 |---|---|
 | `constituent_count` | Number of symbols that actually contributed (after drops). |
-| `missing_symbols[]` | Symbols requested but with no `MarketDataStore` data (invalid, illiquid, or still warming). |
+| `missing_symbols[]` | Symbols requested that returned no data (invalid, illiquid, or requested for the first time moments ago). |
 | `aggregate.net_*` | `Σ wᵢ × net_{greek}_i` after weight renormalisation. |
 | `constituents[].weight` | Renormalised weight applied to this symbol (sums to 1 across the response). |
 | `constituents[].contribution_pct` | `|wᵢ × net_gex_i| / Σ |wⱼ × net_gex_j|`, expressed 0-100. Uses **weighted** GEX (not raw `|net_gex|`) so a tiny-weight, large-GEX symbol doesn't dominate the display when its influence on the aggregate is small. |
@@ -1565,7 +1566,7 @@ curl -H "X-Api-Key: YOUR_API_KEY" \
 
 ### Notes
 
-- Underlying greeks for each symbol come from the same on-demand poller as `/v1/exposure/*`. First-touch symbols may briefly surface in `missing_symbols` while data warms — repeat the call after a moment.
+- Underlying greeks for each symbol come from the same on-demand computation as `/v1/exposure/*`. A symbol requested for the first time can briefly appear in `missing_symbols`; repeat the call after a moment.
 - The endpoint does not pre-validate index/ETF tier gating per constituent — the rest of the API does that on direct requests.
 - One HTTP call = one quota debit, independent of how many symbols are passed in `symbols=`.
 
@@ -1715,7 +1716,7 @@ curl -H "X-Api-Key: YOUR_API_KEY" \
 
 ### Notes
 
-- The math is identical to the `skew_profiles[]` block returned by `/v1/volatility/{symbol}`; this endpoint just projects to a flatter term-structure shape and adds the `risk_reversal_25d` / `butterfly_25d` aliases.
+- The math is identical to the `skew_profiles[]` block returned by `/v1/volatility/{symbol}`; this endpoint projects to a flatter term-structure shape and adds the `risk_reversal_25d` / `butterfly_25d` aliases.
 - Expirations that don't have contracts close enough to the ±25Δ / ±10Δ targets to populate the wing IVs are dropped silently.
 
 ---
@@ -1779,7 +1780,7 @@ curl -H "X-Api-Key: YOUR_API_KEY" \
 | `implied_vol_index` | The index's ATM IV (decimal, e.g. `0.138` = 13.8%). |
 | `implied_vol_basket` | `Σ wᵢ σᵢ` after weight renormalisation across surviving constituents. |
 | `top_contributors[]` | Sorted descending by `contribution_to_basket_vol = wᵢ × σᵢ`. `Σ contribution == implied_vol_basket` by construction. |
-| `missing_symbols[]` | Constituents requested but dropped at controller time (no quote, no greeks snapshots, or no computable ATM IV). Constituents whose historical-close fetch returns empty are **kept** — they just contribute zero to the realized term. Surviving weights are renormalised internally. |
+| `missing_symbols[]` | Constituents requested but dropped (no quote, no greeks, or no computable ATM IV). Constituents with no historical closes are **kept** — they contribute zero to the realized term. Surviving weights are renormalised internally. |
 
 ### Errors
 
@@ -1792,7 +1793,7 @@ curl -H "X-Api-Key: YOUR_API_KEY" \
 ### Notes
 
 - Correlation fields serialise as JSON `null` (not `NaN`) when the underlying math is undefined. Treat `null` as "not computable from this basket / window."
-- Index IV comes from the same `StockSummaryBuilder.ComputeAtmIvFromSnapshots` path as `/v1/stock/{symbol}/summary` — the index must already have options/greeks loaded.
+- Index IV uses the same ATM IV calculation as `/v1/stock/{symbol}/summary`.
 - The 1-factor realized correlation here ≠ the true pairwise correlation matrix. It's the weighted average of each constituent's correlation **to the index**, which is what's directly comparable to the implied figure under a 1-factor assumption.
 - This endpoint deliberately does **not** ship hardcoded SPX/NDX weight tables — you supply the basket. Future work may add saved baskets keyed by index.
 
@@ -1858,8 +1859,8 @@ curl -H "X-Api-Key: YOUR_API_KEY" \
 
 Daily Pearson correlation between spot log-returns and first-differences of
 ATM implied vol. Equity indices typically run strongly negative (vol spikes on
-spot down moves). Computed over 20-day and 60-day windows from the
-`DailyVrpSnapshots` table populated nightly by the VRP backfill job.
+spot down moves). Computed over 20-day and 60-day windows from the daily VRP
+history recorded after each session's close.
 
 **Requires Growth plan or higher.**
 
@@ -1907,8 +1908,8 @@ curl -H "X-Api-Key: YOUR_API_KEY" \
 
 ### Notes
 
-- Daily IV here is the ATM IV stored in `DailyVrpSnapshots` (computed BSM from EOD option snapshots; same path as `/v1/vrp/{symbol}/history`).
-- Inputs require both a non-null `AtmIv` and a positive `UnderlyingPrice` on each row.
+- Daily IV here is the end-of-day ATM IV (BSM from end-of-day option prices), the same values as `/v1/vrp/{symbol}/history`.
+- Days without an ATM IV or a positive underlying price are skipped.
 
 ---
 
@@ -1947,8 +1948,8 @@ curl -H "X-Api-Key: YOUR_API_KEY" https://lab.flashalpha.com/v1/macro/vix-state
 
 | Field | Description |
 |---|---|
-| `vix` | VIX spot from live `MarketDataStore.StockQuotes["VIX"].Mid`. |
-| `spx_rv_20d` | SPX 20-day annualised realized vol (%). Preferred source is the latest `DailyVrpSnapshots` row for `SPX`; falls back to live computation from Yahoo closes when no snapshot exists. |
+| `vix` | VIX spot (live mid quote). |
+| `spx_rv_20d` | SPX 20-day annualised realized vol (%). Uses the latest end-of-day SPX value, or a live calculation from daily closes when none exists. |
 | `spread` | `vix − spx_rv_20d` (vol points). |
 | `ratio` | `vix / spx_rv_20d`. `null` when `spx_rv_20d == 0`. |
 | `state` | `overvixing` (spread ≥ 5), `undervixing` (spread ≤ 0), `neutral` (0 < spread < 5). |
@@ -1969,8 +1970,8 @@ curl -H "X-Api-Key: YOUR_API_KEY" https://lab.flashalpha.com/v1/macro/vix-state
 
 ## `GET /v1/universe`
 
-Curated tier-1 / tier-2 symbol directory — the symbols the screener
-background loop keeps pre-warmed in `MarketDataStore`. **Public — no auth
+Curated tier-1 / tier-2 symbol directory: the symbols the screener
+covers. **Public — no auth
 required**, so retail evaluators can introspect coverage before subscribing.
 
 ### Parameters
@@ -2009,12 +2010,12 @@ curl https://lab.flashalpha.com/v1/universe?sort=symbol&limit=20
 | `count` | Total universe size (tier-1 ∪ tier-2, deduplicated). |
 | `returned` | `min(count, limit)`. |
 | `sort` | Echoes the effective sort (unknown values fall back to `tier`). |
-| `symbols[].tier` | 1 = high-traffic loop (fast refresh); 2 = remaining curated symbols. |
-| `symbols[].is_pre_warmed` | Currently always `true` — the screener loop keeps every universe member populated. |
+| `symbols[].tier` | 1 = high-traffic symbols; 2 = remaining curated symbols. |
+| `symbols[].is_pre_warmed` | Currently always `true` for every universe member. |
 
 ### Notes
 
-- Symbols outside the universe still work on any authenticated endpoint (they fetch on-demand). The universe is "guaranteed warm," not "exhaustive."
+- Symbols outside the universe still work on any authenticated endpoint; they are computed on demand. The universe is the screener's coverage list, not a list of every supported symbol.
 - On Starter tier, requests for off-universe symbols 403 with `symbol_not_in_free_universe` — this endpoint lets evaluators see exactly which symbols are reachable on Free.
 
 ---
@@ -2076,8 +2077,8 @@ curl -H "X-Api-Key: YOUR_API_KEY" \
 | Status | Description |
 |--------|-------------|
 | `400 invalid_expiry` | Bad `expiry` format. |
-| `502 upstream_unavailable` | Flow ingest didn't respond. |
-| `502 upstream_invalid` | Flow ingest response couldn't be parsed. |
+| `502 upstream_unavailable` | Trade-flow data is temporarily unavailable. |
+| `502 upstream_invalid` | Trade-flow data could not be read. |
 
 ### Notes
 
@@ -2119,7 +2120,7 @@ Every simulation-aware flow analytics response uses the same per-contract OI sta
 
 ### Expiry filter
 
-Every `/v1/flow/*` endpoint accepts an optional `?expiry=YYYY-MM-DD` query parameter that filters the chain to a single expiry before running the math. Omit the parameter to aggregate across all expiries (the default). Invalid formats return `400 Bad Request` with `{"error":"invalid_expiry"}`; an expiry with no contracts in the cached chain returns `404 Not Found`.
+Every `/v1/flow/*` endpoint accepts an optional `?expiry=YYYY-MM-DD` query parameter that filters the chain to a single expiry before running the math. Omit the parameter to aggregate across all expiries (the default). Invalid formats return `400 Bad Request` with `{"error":"invalid_expiry"}`; an expiry with no contracts in the chain returns `404 Not Found`.
 
 ```bash
 curl -H "X-Api-Key: YOUR_API_KEY" \
@@ -3045,7 +3046,7 @@ curl -H "X-Api-Key: YOUR_API_KEY" \
 
 ## Raw Flow Data
 
-These Alpha-only endpoints proxy intraday trade-flow JSON from the ingest service. Unlike the analytics endpoints above, these are pass-through responses and use `camelCase` field names. Cross-symbol scans are cached for 30 seconds.
+These Alpha-only endpoints return raw intraday trade-flow JSON. Unlike the analytics endpoints above, they use `camelCase` field names.
 
 Common errors:
 
@@ -3077,7 +3078,7 @@ Recent option trades across all contracts for an underlying, newest first.
 | `symbol` | string | Uppercase underlying symbol |
 | `expiry` | string/null | Echo of the `?expiry=` filter, or `null` when no filter was applied |
 | `count` | integer | Number of trades returned |
-| `totalAvailable` | integer | Trades available in the in-memory buffer (post-filter) |
+| `totalAvailable` | integer | Trades available for the request (post-filter) |
 | `trades[]` | array | Recent trade rows |
 
 `trades[]`: `ts`, `instrumentId`, `expiry`, `strike`, `right`, `price`, `size`, `side`, `isBlock`, `bid`, `ask`.
@@ -3188,7 +3189,7 @@ Minute option-flow buckets rolled up by underlying, newest first.
 
 ### Retention
 
-Minute buckets live in an in-memory ring sized at ~1,500 buckets (~25 hours of intraday history). Past that they evict. SQL snapshot persistence is current-day only.
+History holds up to ~1,500 minute buckets (~25 hours of intraday history). Older buckets are not returned.
 
 ### Errors
 
@@ -3251,7 +3252,7 @@ Recent stock trades for a symbol, newest first.
 |-------|------|-------------|
 | `symbol` | string | Uppercase stock symbol |
 | `count` | integer | Number of trades returned |
-| `totalAvailable` | integer | Trades available in the in-memory buffer |
+| `totalAvailable` | integer | Trades available for the request |
 | `trades[]` | array | Recent trade rows |
 
 `trades[]`: `ts`, `price`, `size`, `side`, `isBlock`, `bid`, `ask`.
@@ -3275,7 +3276,7 @@ Stock trade-flow totals for a symbol.
 | `midVolume` | integer | Mid/unknown-side share volume |
 | `netVolume` | integer | `buyVolume - sellVolume` |
 | `biggestSingleTrade` | integer | Largest single stock trade size |
-| `lastTradeUtc` | string/null | Latest trade timestamp; omitted when no stock trade buffer exists |
+| `lastTradeUtc` | string/null | Latest trade timestamp; omitted when the symbol has no stock trades yet |
 
 ---
 
@@ -3359,7 +3360,7 @@ Running cumulative net stock flow.
 
 ## `GET /v1/flow/stocks/{symbol}/bars`
 
-Multi-resolution OHLCV+flow bars derived from the live trade tape. Backed by an in-memory 1-second ring per symbol; higher resolutions are computed on read by streaming roll-up. Bars are returned **oldest-first** for chart consumers (contrast `/history`, which is newest-first).
+Multi-resolution OHLCV+flow bars derived from the live trade tape. Bars are built from 1-second buckets per symbol; higher resolutions are rolled up on request. Bars are returned **oldest-first** for chart consumers (contrast `/history`, which is newest-first).
 
 The leftmost bar's start time is always boundary-aligned to the resolution — for a 15-minute resolution requested at 10:17 with `minutes=15`, the leftmost bar starts at 10:00 (not 10:02). The right-most bar may be partial (the current bar is still accumulating).
 
@@ -3371,7 +3372,7 @@ The leftmost bar's start time is always boundary-aligned to the resolution — f
 |------|----|----------|---------|-------------|
 | `symbol` | path | yes | — | Stock symbol (uppercased server-side) |
 | `resolution` | query | yes | — | One of `1s`, `1m`, `5m`, `15m`, `30m`, `1h`, `4h`. Anything else returns `400 {"error":"invalid_resolution"}`. |
-| `minutes` | query | no | `60` | Look-back window. Clamped to `[1, 1440]` (24h matches the in-memory ring cap). |
+| `minutes` | query | no | `60` | Look-back window. Clamped to `[1, 1440]` (24 hours). |
 
 ### Response Fields
 
@@ -3381,7 +3382,7 @@ The leftmost bar's start time is always boundary-aligned to the resolution — f
 | `resolution` | string | Echo of requested resolution |
 | `minutes` | integer | Effective window |
 | `count` | integer | Number of bars returned |
-| `dataStartUtc` | string \| null | Timestamp of the oldest 1-second bucket in the in-memory ring (UTC), or `null` when no history exists. Use this to detect partial coverage when requesting `minutes=1440` against a process that started recently — if `dataStartUtc > now - minutes*60`, the response covers a shorter window than requested. |
+| `dataStartUtc` | string \| null | Timestamp of the oldest available 1-second bucket (UTC), or `null` when no history exists. Use this to detect partial coverage: if `dataStartUtc > now - minutes*60`, the response covers a shorter window than requested. |
 | `bars[]` | array | Oldest-first bars |
 
 `bars[]` entries: `ts` (bar start, UTC), `closed` (bool — see below), `open`, `high`, `low`, `close`, `vwap`, `buyVolume`, `sellVolume`, `midVolume`, `netVolume`, `tradeCount`, `biggestTrade`.
@@ -3397,9 +3398,9 @@ curl -H "X-Api-Key: YOUR_API_KEY" \
 
 ### Notes
 
-- 1-second history is **in-memory only** and dropped across container restarts (charts re-fill forward from process start). `dataStartUtc` surfaces the effective coverage so clients can tell "process is too young to answer" from "symbol is quiet".
+- 1-second history can start later than the requested window. `dataStartUtc` shows where coverage starts, so clients can tell a shorter window from a quiet symbol.
 - Seconds with zero trades are not emitted — gaps in the bar series reflect a quiet symbol, not data loss.
-- Use `/history` (returns 1-minute buckets newest-first, persisted across restarts) when you need long-term replay; `/bars` for live chart feeds.
+- Use `/history` (1-minute buckets, newest-first) when you need a longer replay; `/bars` for live chart feeds.
 
 ---
 
@@ -3596,7 +3597,7 @@ curl -H "X-Api-Key: YOUR_API_KEY" \
 | `oi_by_strike` | Per-strike OI and volume for calls and puts |
 | `max_pain_by_expiration` | Per-expiry max pain with DTE and total OI. Only present when no `?expiration=` filter. |
 | `dealer_alignment.alignment` | `converging` (max pain near gamma flip, between walls), `moderate` (between walls, far from flip), `diverging` (outside walls), `unknown` (insufficient data) |
-| `dealer_alignment.gamma_flip` | Strike where net GEX crosses zero; `null` when no level is published |
+| `dealer_alignment.gamma_flip` | Strike where net GEX crosses zero. Use it as a level only when `gamma_flip_status` is `"available"`. Any other status means the level is unverified or missing. |
 | `dealer_alignment.gamma_flip_status` | `"available"` when a level is published, otherwise the reason code it was withheld (`no_boundary`, `insufficient_local_coverage`, `insufficient_quote_quality`, `sensitive_root`, `uncertain_root_path`, `stored_sign_mismatch`, `search_budget`, `quality_budget`). Treat anything other than `"available"` as no level published |
 | `dealer_alignment.call_wall` / `put_wall` | Strikes with highest absolute call/put GEX |
 | `regime` | `positive_gamma` or `negative_gamma` based on spot vs gamma flip |
@@ -3886,7 +3887,7 @@ If the option has negative expected value (your view doesn't justify the premium
 
 ## `GET /v1/tickers`
 
-Returns all available stock tickers from the Polygon catalog.
+Returns all available stock tickers.
 
 ### Example
 
@@ -3951,7 +3952,7 @@ curl -H "X-Api-Key: YOUR_API_KEY" https://lab.flashalpha.com/v1/options/SPY
 
 ## `GET /v1/symbols`
 
-Returns the list of symbols that have been queried and have live data cached.
+Returns the list of symbols that have been queried and currently have live data.
 
 ### Example
 
@@ -3965,7 +3966,7 @@ curl -H "X-Api-Key: YOUR_API_KEY" https://lab.flashalpha.com/v1/symbols
 {
   "symbols": ["SPY", "QQQ"],
   "count": 2,
-  "note": "Any US equity or ETF symbol is supported. All data is fetched on-demand with a 15-second cache.",
+  "note": "Paid plans serve live data. Endpoint access, fields and quotas depend on your plan; upstream data age and public snapshot policies still apply.",
   "last_updated": "2026-02-28T16:30:45Z"
 }
 ```
@@ -4113,7 +4114,7 @@ curl -H "X-Api-Key: YOUR_API_KEY" https://lab.flashalpha.com/v1/volatility/TSLA
 
 ### Notes
 
-1. **Realized vol** uses close-to-close log-returns with sample standard deviation (N-1), annualized by √252. This matches Yahoo Finance, Bloomberg, and QuantLib conventions.
+1. **Realized vol** uses close-to-close log-returns with sample standard deviation (N-1), annualized by √252. This is the standard close-to-close convention.
 2. **Skew profiles** use delta-to-moneyness approximation: k = ±σ√t × Φ⁻¹(δ). 25-delta uses 0.6745, 10-delta uses 1.2816.
 3. **Tail convexity** measures the second difference of the skew. Positive values indicate steep left-wing curvature (crash protection being bid).
 4. **GEX by DTE** uses the SpotGamma convention: gamma × OI × 100 × spot² × 0.01. Calls positive, puts negated.
@@ -4285,8 +4286,8 @@ Full Volatility Risk Premium dashboard. Combines live IV/RV/GEX data with histor
 | Field | Type | Description |
 |-------|------|-------------|
 | **Core VRP** | | |
-| `vrp.atm_iv` | `number` | ATM implied volatility (%, from BSM on live options via Thetadata) |
-| `vrp.rv_5d` ... `rv_30d` | `number` | Realized volatility windows (annualized %, from Yahoo Finance closes) |
+| `vrp.atm_iv` | `number` | ATM implied volatility (%, from BSM on live option quotes) |
+| `vrp.rv_5d` ... `rv_30d` | `number` | Realized volatility windows (annualized %, from daily closes) |
 | `vrp.vrp_5d` ... `vrp_30d` | `number` | VRP spread = ATM_IV - RV for each window |
 | `vrp.z_score` | `number?` | Z-score of current VRP vs 60-day history (null if < 5 days history) |
 | `vrp.percentile` | `number?` | Percentile rank of current VRP (0-100, null if insufficient history) |
@@ -4318,7 +4319,7 @@ Full Volatility Risk Premium dashboard. Combines live IV/RV/GEX data with histor
 | `regime.gamma` | `string` | `positive_gamma` or `negative_gamma` |
 | `regime.vrp_regime` | `string?` | `harvestable`, `event_only`, `toxic_short_vol`, `cheap_convexity`, or `surface_distorted` |
 | `regime.net_gex` | `number` | Net gamma exposure ($) |
-| `regime.gamma_flip` | `number?` | Gamma flip strike; `null` when no level is published |
+| `regime.gamma_flip` | `number?` | Gamma flip strike. Use it as a level only when `gamma_flip_status` is `"available"`. Any other status means the level is unverified or missing. |
 | `regime.gamma_flip_status` | `string` | `"available"` when a level is published, otherwise the reason code it was withheld (`no_boundary`, `insufficient_local_coverage`, `insufficient_quote_quality`, `sensitive_root`, `uncertain_root_path`, `stored_sign_mismatch`, `search_budget`, `quality_budget`). Treat anything other than `"available"` as no level published |
 | **Strategy Scores** (0-100) | | |
 | `strategy_scores.short_put_spread` | `number` | Short put spread suitability |
@@ -4348,7 +4349,7 @@ Full Volatility Risk Premium dashboard. Combines live IV/RV/GEX data with histor
 
 ## `GET /v1/vrp/{symbol}/history`
 
-Daily VRP time series for charting and backtesting. Populated by nightly data service after market close.
+Daily VRP time series for charting and backtesting. A new row is added after each market close.
 
 **Requires Alpha plan or higher.**
 
@@ -4377,9 +4378,8 @@ Daily VRP time series for charting and backtesting. Populated by nightly data se
 ### Notes
 
 - History accumulates daily after market close (4:35 PM ET). Z-score and percentile become available after 5+ data points.
-- ATM IV is computed via BSM from Thetadata option snapshots (standalone, not dependent on real-time pollers).
-- Realized vol is computed from Yahoo Finance historical closes using log returns and sample standard deviation.
-- Data sources: spot (Thetadata/Yahoo), RV (Yahoo), IV (Thetadata + BSM), macro (FRED + Yahoo VIX).
+- ATM IV is computed via BSM from end-of-day option quotes.
+- Realized vol is computed from daily closes using log returns and sample standard deviation.
 
 ---
 
@@ -4959,6 +4959,8 @@ curl "https://lab.flashalpha.com/v1/strategies/sell-window/SPY" \
 
 A skip day (SPY, 2026-11-05):
 
+> Sample response, trimmed. Values are illustrative, not market data. Your key returns live numbers in the same shape.
+
 ```json
 {
   "symbol": "SPY",
@@ -4972,25 +4974,27 @@ A skip day (SPY, 2026-11-05):
 }
 ```
 
-A sell day (SPY, 2026-10-16, replayed at 09:35 ET; the first window and two of its trades shown):
+A sell day (SPY, 2026-10-16; the first window and two of its trades shown):
+
+> Sample response, trimmed. Values are illustrative, not market data. Your key returns live numbers in the same shape.
 
 ```json
 {
   "symbol": "SPY",
   "session": "2026-10-16",
-  "spot": 772.255,
+  "spot": 700.0,
   "quoted_at": "2026-10-16T13:35:00Z",
   "legs_indicative": false,
   "windows": [
     { "expiry": "2026-10-16", "days_to_expiry": 0, "action": "sell",
       "candidates": [
         { "structure": "short_put", "exit": "expiry",
-          "legs": [ {"side": "sell", "quantity": 1, "type": "put", "strike": 769, "delta": -0.19, "bid": 0.39, "ask": 0.4} ],
-          "mid_credit": 0.395 },
+          "legs": [ {"side": "sell", "quantity": 1, "type": "put", "strike": 697, "delta": -0.2, "bid": 0.5, "ask": 0.6} ],
+          "mid_credit": 0.55 },
         { "structure": "short_strangle", "exit": "expiry",
-          "legs": [ {"side": "sell", "quantity": 1, "type": "call", "strike": 774, "delta": 0.302, "bid": 0.63, "ask": 0.64},
-                    {"side": "sell", "quantity": 1, "type": "put", "strike": 770, "delta": -0.264, "bid": 0.58, "ask": 0.59} ],
-          "mid_credit": 1.22 }
+          "legs": [ {"side": "sell", "quantity": 1, "type": "call", "strike": 703, "delta": 0.3, "bid": 0.7, "ask": 0.8},
+                    {"side": "sell", "quantity": 1, "type": "put", "strike": 698, "delta": -0.25, "bid": 0.6, "ask": 0.7} ],
+          "mid_credit": 1.4 }
       ] }
   ]
 }
@@ -5034,7 +5038,7 @@ The historical API version (`GET /v1/strategies/sell-window/{symbol}?at=...` on 
 
 ## Earnings
 
-Earnings-event analytics derived from the upcoming/historical earnings calendar plus live options term structure: the calendar, earnings-implied expected move decomposition, IV-crush expectations, post-earnings VRP (implied vs. realized event moves), dealer positioning scoped to the event expiry, and strategy-suitability scoring. Earnings event data (dates, EPS/revenue actuals, fiscal periods, importance) is sourced from Finnhub; live IV, term structure, and exposure are computed from the on-demand options pipeline.
+Earnings-event analytics derived from the upcoming/historical earnings calendar plus live options term structure: the calendar, earnings-implied expected move decomposition, IV-crush expectations, post-earnings VRP (implied vs. realized event moves), dealer positioning scoped to the event expiry, and strategy-suitability scoring. Earnings event data covers dates, EPS/revenue actuals, fiscal periods and importance; live IV, term structure, and exposure are computed on demand from live option quotes.
 
 ---
 
@@ -5881,7 +5885,7 @@ The top-level keys are snake_case (`underlying_price`, `as_of`, `expected_moves`
 
 ## Screener
 
-Cross-sectional screening over the live in-memory universe. `POST /v1/screener` runs a structured query — preset/custom universe, a recursive filter tree, computed-formula fields, multi-key sort, field projection, and pagination — and returns the matching rows. `GET /v1/screener/fields` lists the queryable field names and types. A deeper guide to the filter grammar and field taxonomy lives in [screener.md](screener.md).
+Cross-sectional screening over the live screener universe. `POST /v1/screener` runs a structured query — preset/custom universe, a recursive filter tree, computed-formula fields, multi-key sort, field projection, and pagination — and returns the matching rows. `GET /v1/screener/fields` lists the queryable field names and types. A deeper guide to the filter grammar and field taxonomy lives in the [screener docs](https://flashalpha.com/docs/lab-api-screener?utm_source=github&utm_medium=readme&utm_campaign=repo-flashalpha-python&utm_content=api-docs).
 
 ---
 
@@ -6071,4 +6075,5 @@ All endpoints return consistent error responses.
 - Implied volatility is smoothed via **SVI** (Stochastic Volatility Inspired) parameterization
 - Dealer position is the **opposite** of net exposure (dealers are counterparty)
 - OI changes are **day-over-day** deltas (when prior-day snapshot is available)
-- Any US equity or ETF symbol is supported — data is fetched on-demand and cached for 15 seconds
+- A Free key can request GEX for stocks such as AAPL, one later expiry per call. ETFs and index symbols need Basic or higher. Whole-chain and same-day GEX need Growth or higher.
+- Data is fetched on-demand, paid plans serve live data, and a Free API key gets delayed data
