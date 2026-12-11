@@ -236,7 +236,7 @@ class FlashAlpha:
     # ── Historical ──────────────────────────────────────────────────
 
     def historical_stock_quote(self, ticker: str, *, date: str, time: str | None = None) -> dict:
-        """Historical stock quotes (minute-by-minute from QuestDB)."""
+        """Historical stock quotes (minute by minute)."""
         params: dict[str, Any] = {"date": date}
         if time:
             params["time"] = time
@@ -252,7 +252,7 @@ class FlashAlpha:
         strike: float | None = None,
         type: str | None = None,
     ) -> dict:
-        """Historical option quotes (minute-by-minute from QuestDB)."""
+        """Historical option quotes (minute by minute)."""
         params: dict[str, Any] = {"date": date}
         if time:
             params["time"] = time

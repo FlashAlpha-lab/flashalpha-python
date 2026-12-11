@@ -503,7 +503,7 @@ curl "https://lab.flashalpha.com/v1/stock/SPY/summary"
 | `volatility.iv_term_structure` | IV at ATM for each active expiration (filtered to 5–200% to exclude bad SVI fits) |
 | `options_flow` | Aggregate OI, volume, and put/call ratios across all active expirations |
 | `exposure.net_gex/dex/vex/chex` | Net gamma/delta/vanna/charm exposure |
-| `exposure.gamma_flip` | Strike where net GEX crosses zero; `null` when no level is published |
+| `exposure.gamma_flip` | Strike where net GEX crosses zero. Use it as a level only when `gamma_flip_status` is `"available"`. Any other status means the level is unverified or missing. |
 | `exposure.gamma_flip_status` | `"available"` when a level is published, otherwise the reason code it was withheld (`no_boundary`, `insufficient_local_coverage`, `insufficient_quote_quality`, `sensitive_root`, `uncertain_root_path`, `stored_sign_mismatch`, `search_budget`, `quality_budget`). Treat anything other than `"available"` as no level published |
 | `exposure.call_wall` / `put_wall` | Strikes with highest call/put GEX concentration |
 | `exposure.max_pain` | Strike where total option holder loss is maximized |
@@ -530,7 +530,7 @@ curl "https://lab.flashalpha.com/v1/stock/SPY/summary"
 - Unauthenticated responses show the previous trading session's snapshot
 - Macro fields (`vix`, `vvix`, etc.) may be `null` if the external data source is unavailable
 - `exposure` is `null` if no options/greeks data is loaded for the symbol
-- HV is computed from Yahoo Finance historical closes using annualized log-return standard deviation (√252)
+- HV is computed from daily closes using annualized log-return standard deviation (√252)
 - `skew_25d` uses SVI-parameterized vol surface; k_25d ≈ ±σ√t × 0.675 (inverse normal of 0.25)
 - `vix_futures.basis` is approximated from VIX3M vs VIX spot (not actual futures prices)
 - `top_strikes` returns up to 5 strikes sorted by absolute net GEX
@@ -834,7 +834,7 @@ curl -H "X-Api-Key: YOUR_API_KEY" \
 
 | Field | Description |
 |-------|-------------|
-| `gamma_flip` | Price where net GEX crosses zero — above = positive gamma, below = negative; `null` when no level is published |
+| `gamma_flip` | Price where net GEX crosses zero — above = positive gamma, below = negative. Use it as a level only when `gamma_flip_status` is `"available"`. Any other status means the level is unverified or missing. |
 | `gamma_flip_status` | `"available"` when a level is published, otherwise the reason code it was withheld (`no_boundary`, `insufficient_local_coverage`, `insufficient_quote_quality`, `sensitive_root`, `uncertain_root_path`, `stored_sign_mismatch`, `search_budget`, `quality_budget`). Treat anything other than `"available"` as no level published |
 | `call_wall` | Strike with highest call GEX — acts as resistance |
 | `put_wall` | Strike with highest put GEX — acts as support |
@@ -3597,7 +3597,7 @@ curl -H "X-Api-Key: YOUR_API_KEY" \
 | `oi_by_strike` | Per-strike OI and volume for calls and puts |
 | `max_pain_by_expiration` | Per-expiry max pain with DTE and total OI. Only present when no `?expiration=` filter. |
 | `dealer_alignment.alignment` | `converging` (max pain near gamma flip, between walls), `moderate` (between walls, far from flip), `diverging` (outside walls), `unknown` (insufficient data) |
-| `dealer_alignment.gamma_flip` | Strike where net GEX crosses zero; `null` when no level is published |
+| `dealer_alignment.gamma_flip` | Strike where net GEX crosses zero. Use it as a level only when `gamma_flip_status` is `"available"`. Any other status means the level is unverified or missing. |
 | `dealer_alignment.gamma_flip_status` | `"available"` when a level is published, otherwise the reason code it was withheld (`no_boundary`, `insufficient_local_coverage`, `insufficient_quote_quality`, `sensitive_root`, `uncertain_root_path`, `stored_sign_mismatch`, `search_budget`, `quality_budget`). Treat anything other than `"available"` as no level published |
 | `dealer_alignment.call_wall` / `put_wall` | Strikes with highest absolute call/put GEX |
 | `regime` | `positive_gamma` or `negative_gamma` based on spot vs gamma flip |
@@ -3887,7 +3887,7 @@ If the option has negative expected value (your view doesn't justify the premium
 
 ## `GET /v1/tickers`
 
-Returns all available stock tickers from the Polygon catalog.
+Returns all available stock tickers.
 
 ### Example
 
@@ -4114,7 +4114,7 @@ curl -H "X-Api-Key: YOUR_API_KEY" https://lab.flashalpha.com/v1/volatility/TSLA
 
 ### Notes
 
-1. **Realized vol** uses close-to-close log-returns with sample standard deviation (N-1), annualized by √252. This matches Yahoo Finance, Bloomberg, and QuantLib conventions.
+1. **Realized vol** uses close-to-close log-returns with sample standard deviation (N-1), annualized by √252. This is the standard close-to-close convention.
 2. **Skew profiles** use delta-to-moneyness approximation: k = ±σ√t × Φ⁻¹(δ). 25-delta uses 0.6745, 10-delta uses 1.2816.
 3. **Tail convexity** measures the second difference of the skew. Positive values indicate steep left-wing curvature (crash protection being bid).
 4. **GEX by DTE** uses the SpotGamma convention: gamma × OI × 100 × spot² × 0.01. Calls positive, puts negated.
@@ -4286,8 +4286,8 @@ Full Volatility Risk Premium dashboard. Combines live IV/RV/GEX data with histor
 | Field | Type | Description |
 |-------|------|-------------|
 | **Core VRP** | | |
-| `vrp.atm_iv` | `number` | ATM implied volatility (%, from BSM on live options via Thetadata) |
-| `vrp.rv_5d` ... `rv_30d` | `number` | Realized volatility windows (annualized %, from Yahoo Finance closes) |
+| `vrp.atm_iv` | `number` | ATM implied volatility (%, from BSM on live option quotes) |
+| `vrp.rv_5d` ... `rv_30d` | `number` | Realized volatility windows (annualized %, from daily closes) |
 | `vrp.vrp_5d` ... `vrp_30d` | `number` | VRP spread = ATM_IV - RV for each window |
 | `vrp.z_score` | `number?` | Z-score of current VRP vs 60-day history (null if < 5 days history) |
 | `vrp.percentile` | `number?` | Percentile rank of current VRP (0-100, null if insufficient history) |
@@ -4319,7 +4319,7 @@ Full Volatility Risk Premium dashboard. Combines live IV/RV/GEX data with histor
 | `regime.gamma` | `string` | `positive_gamma` or `negative_gamma` |
 | `regime.vrp_regime` | `string?` | `harvestable`, `event_only`, `toxic_short_vol`, `cheap_convexity`, or `surface_distorted` |
 | `regime.net_gex` | `number` | Net gamma exposure ($) |
-| `regime.gamma_flip` | `number?` | Gamma flip strike; `null` when no level is published |
+| `regime.gamma_flip` | `number?` | Gamma flip strike. Use it as a level only when `gamma_flip_status` is `"available"`. Any other status means the level is unverified or missing. |
 | `regime.gamma_flip_status` | `string` | `"available"` when a level is published, otherwise the reason code it was withheld (`no_boundary`, `insufficient_local_coverage`, `insufficient_quote_quality`, `sensitive_root`, `uncertain_root_path`, `stored_sign_mismatch`, `search_budget`, `quality_budget`). Treat anything other than `"available"` as no level published |
 | **Strategy Scores** (0-100) | | |
 | `strategy_scores.short_put_spread` | `number` | Short put spread suitability |
@@ -4378,9 +4378,8 @@ Daily VRP time series for charting and backtesting. A new row is added after eac
 ### Notes
 
 - History accumulates daily after market close (4:35 PM ET). Z-score and percentile become available after 5+ data points.
-- ATM IV is computed via BSM from Thetadata option snapshots.
-- Realized vol is computed from Yahoo Finance historical closes using log returns and sample standard deviation.
-- Data sources: spot (Thetadata/Yahoo), RV (Yahoo), IV (Thetadata + BSM), macro (FRED + Yahoo VIX).
+- ATM IV is computed via BSM from end-of-day option quotes.
+- Realized vol is computed from daily closes using log returns and sample standard deviation.
 
 ---
 
@@ -4960,6 +4959,8 @@ curl "https://lab.flashalpha.com/v1/strategies/sell-window/SPY" \
 
 A skip day (SPY, 2026-11-05):
 
+> Sample response, trimmed. Values are illustrative, not market data. Your key returns live numbers in the same shape.
+
 ```json
 {
   "symbol": "SPY",
@@ -4973,25 +4974,27 @@ A skip day (SPY, 2026-11-05):
 }
 ```
 
-A sell day (SPY, 2026-10-16, replayed at 09:35 ET; the first window and two of its trades shown):
+A sell day (SPY, 2026-10-16; the first window and two of its trades shown):
+
+> Sample response, trimmed. Values are illustrative, not market data. Your key returns live numbers in the same shape.
 
 ```json
 {
   "symbol": "SPY",
   "session": "2026-10-16",
-  "spot": 772.255,
+  "spot": 700.0,
   "quoted_at": "2026-10-16T13:35:00Z",
   "legs_indicative": false,
   "windows": [
     { "expiry": "2026-10-16", "days_to_expiry": 0, "action": "sell",
       "candidates": [
         { "structure": "short_put", "exit": "expiry",
-          "legs": [ {"side": "sell", "quantity": 1, "type": "put", "strike": 769, "delta": -0.19, "bid": 0.39, "ask": 0.4} ],
-          "mid_credit": 0.395 },
+          "legs": [ {"side": "sell", "quantity": 1, "type": "put", "strike": 697, "delta": -0.2, "bid": 0.5, "ask": 0.6} ],
+          "mid_credit": 0.55 },
         { "structure": "short_strangle", "exit": "expiry",
-          "legs": [ {"side": "sell", "quantity": 1, "type": "call", "strike": 774, "delta": 0.302, "bid": 0.63, "ask": 0.64},
-                    {"side": "sell", "quantity": 1, "type": "put", "strike": 770, "delta": -0.264, "bid": 0.58, "ask": 0.59} ],
-          "mid_credit": 1.22 }
+          "legs": [ {"side": "sell", "quantity": 1, "type": "call", "strike": 703, "delta": 0.3, "bid": 0.7, "ask": 0.8},
+                    {"side": "sell", "quantity": 1, "type": "put", "strike": 698, "delta": -0.25, "bid": 0.6, "ask": 0.7} ],
+          "mid_credit": 1.4 }
       ] }
   ]
 }
@@ -5035,7 +5038,7 @@ The historical API version (`GET /v1/strategies/sell-window/{symbol}?at=...` on 
 
 ## Earnings
 
-Earnings-event analytics derived from the upcoming/historical earnings calendar plus live options term structure: the calendar, earnings-implied expected move decomposition, IV-crush expectations, post-earnings VRP (implied vs. realized event moves), dealer positioning scoped to the event expiry, and strategy-suitability scoring. Earnings event data (dates, EPS/revenue actuals, fiscal periods, importance) is sourced from Finnhub; live IV, term structure, and exposure are computed from the on-demand options pipeline.
+Earnings-event analytics derived from the upcoming/historical earnings calendar plus live options term structure: the calendar, earnings-implied expected move decomposition, IV-crush expectations, post-earnings VRP (implied vs. realized event moves), dealer positioning scoped to the event expiry, and strategy-suitability scoring. Earnings event data covers dates, EPS/revenue actuals, fiscal periods and importance; live IV, term structure, and exposure are computed on demand from live option quotes.
 
 ---
 

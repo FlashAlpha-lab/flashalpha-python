@@ -2828,7 +2828,7 @@ class ScreenerResponse(TypedDict, total=False):
 #   * **Raw flow data** (``/v1/flow/options/*``, ``/v1/flow/stocks/*``) — the
 #     underlying trade tape: per-trade prints, blocks, per-minute history
 #     buckets, cumulative net-flow series, and cross-symbol leaderboards /
-#     outliers. These are proxied verbatim from the ingest tier, so the wire
+#     outliers. These return the raw trade-flow JSON as is, so the wire
 #     keys are **camelCase** (preserved here exactly, NOT pythonised) and
 #     timestamps are ISO-8601 UTC strings. Requires the Alpha plan.
 #
@@ -3163,7 +3163,7 @@ class FlowLiveResponse(TypedDict, total=False):
     flow_adjusted_dealer_risk: FlowAdjustedDealerRisk
 
 
-# ── Raw flow data (camelCase wire keys, proxied from the ingest tier) ────────
+# ── Raw flow data (camelCase wire keys) ────────
 
     # Response envelope, present on every successful response.
     endpoint_version: str
@@ -5438,7 +5438,7 @@ class FlowStockBarsResponse(TypedDict, total=False):
     resolution: str
     minutes: int
     count: int
-    # Oldest 1-second bucket in the ring (UTC), or ``None`` when no history.
+    # Oldest available 1-second bucket (UTC), or ``None`` when no history.
     dataStartUtc: Optional[str]
     bars: List[FlowStockBar]
 

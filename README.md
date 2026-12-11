@@ -413,9 +413,9 @@ summary = fa.stock_summary("SPY")                           # Comprehensive summ
 surface = fa.surface("SPY")                                  # Vol surface (public)
 ```
 
-### Historical Data (QuestDB)
+### Historical data
 
-Minute-by-minute stock and option quotes from QuestDB — 3.5 billion rows across 141 tickers.
+Minute-by-minute stock and option quotes.
 
 ```python
 hist = fa.historical_stock_quote("SPY", date="2026-03-05", time="10:30")
@@ -586,8 +586,8 @@ MIT
 
 ## What the paid tiers unlock
 
-The free tier covers single-expiry GEX on equities, key levels, the BSM Greeks/IV
-calculator and stock quotes. Paid tiers add:
+A Free key covers single-expiry GEX on stocks such as AAPL. It also covers key levels,
+the BSM Greeks/IV calculator and stock quotes. Paid tiers add:
 
 - **DEX, VEX (vanna) and CHEX (charm) exposure, plus max pain** — from the **Basic tier**
   ($79/mo), with ETF and index symbols.

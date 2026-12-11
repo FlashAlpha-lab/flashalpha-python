@@ -970,7 +970,7 @@ SELL_DAY = {
                 {
                     "structure": "short_put",
                     "exit": "expiry",
-                    "legs": [{"side": "sell", "quantity": 1, "type": "put", "strike": 690, "delta": -0.2, "bid": 0.5, "ask": 0.6}],
+                    "legs": [{"side": "sell", "quantity": 1, "type": "put", "strike": 697, "delta": -0.2, "bid": 0.5, "ask": 0.6}],
                     "mid_credit": 0.55,
                 }
             ],
@@ -986,7 +986,7 @@ SELL_DAY = {
 def test_sell_window_calls_route_and_returns_the_answer(fa):
     responses.get(f"{BASE}/v1/strategies/sell-window/SPY", json=SELL_DAY)
     answer = fa.sell_window("SPY")
-    assert answer["windows"][0]["candidates"][0]["legs"][0]["strike"] == 690
+    assert answer["windows"][0]["candidates"][0]["legs"][0]["strike"] == 697
     assert "expiry" not in answer["windows"][3]
     assert "?" not in responses.calls[0].request.url
 
