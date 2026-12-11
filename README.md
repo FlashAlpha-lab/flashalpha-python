@@ -155,7 +155,7 @@ gex = fa.gex("SPY")
 
 print(gex["data_as_of"]["equity_options_feed"])  # 2026-08-25T18:48:58.204Z
 print(gex["data_as_of"]["oi_feed"])              # 2026-08-24T20:00:00.000Z  (prior session)
-print(gex["data_as_of"]["node"])                 # fa2
+print(gex["data_as_of"]["node"])                 # api-1
 print(gex["endpoint_version"])                   # 2026.08.25
 
 # Typed: DataAsOf is exported for annotation and editor completion.
@@ -407,8 +407,8 @@ print(f"Half-Kelly: {kelly['sizing']['half_kelly_pct']}%")
 
 ```python
 quote = fa.stock_quote("AAPL")                              # Live stock quote
-opt = fa.option_quote("SPY", expiry="2026-03-21",           # Option quote (Growth+)
-                       strike=660, type="C")
+opt = fa.option_quote("AAPL", expiry=expiry,                # Option quote (Growth+),
+                       strike=250, type="C")                # expiry from the Quick Start
 summary = fa.stock_summary("SPY")                           # Comprehensive summary
 surface = fa.surface("SPY")                                  # Vol surface (public)
 ```

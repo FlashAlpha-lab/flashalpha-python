@@ -5095,7 +5095,7 @@ class VixStateResponse(TypedDict, total=False):
 # ─── Universe ────────────────────────────────────────────────────────────────
 #
 # Typed model for ``GET /v1/universe`` (public). Curated tier-1 / tier-2
-# symbol directory the screener loop keeps pre-warmed.
+# symbol directory the screener covers.
 
     # Response envelope, present on every successful response.
     endpoint_version: str
@@ -5103,12 +5103,12 @@ class VixStateResponse(TypedDict, total=False):
 
 
 class UniverseSymbol(TypedDict, total=False):
-    """One universe symbol with its tier + pre-warm flag."""
+    """One universe symbol with its tier and ``is_pre_warmed`` flag."""
 
     symbol: Optional[str]
-    # 1 = high-traffic loop (fast refresh); 2 = remaining curated symbols.
+    # 1 = high-traffic symbols; 2 = remaining curated symbols.
     tier: Optional[int]
-    # Currently always ``True`` — the screener loop keeps members populated.
+    # Currently always ``True`` for every universe member.
     is_pre_warmed: Optional[bool]
 
 
