@@ -5,9 +5,9 @@
 [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](https://opensource.org/licenses/MIT)
 [![CI](https://github.com/FlashAlpha-lab/flashalpha-python/actions/workflows/ci.yml/badge.svg)](https://github.com/FlashAlpha-lab/flashalpha-python/actions/workflows/ci.yml)
 
-Python client for the [FlashAlpha options analytics API](https://flashalpha.com). Access a **live options screener** (filter/rank symbols by gamma exposure, VRP, IV, greeks, harvest scores, and custom formulas), real-time gamma exposure (GEX), delta exposure (DEX), vanna exposure (VEX), charm exposure (CHEX), 0DTE analytics, Black-Scholes greeks, implied volatility, volatility surfaces, dealer positioning, Kelly criterion sizing, and more — all from Python.
+Python client for the [FlashAlpha options analytics API](https://flashalpha.com/?utm_source=github&utm_medium=readme&utm_campaign=repo-flashalpha-python&utm_content=intro). Access a **live options screener** (filter/rank symbols by gamma exposure, VRP, IV, greeks, harvest scores, and custom formulas), real-time gamma exposure (GEX), delta exposure (DEX), vanna exposure (VEX), charm exposure (CHEX), 0DTE analytics, Black-Scholes greeks, implied volatility, volatility surfaces, dealer positioning, Kelly criterion sizing, and more — all from Python.
 
-> 🔑 **[Get a free API key at flashalpha.com →](https://flashalpha.com)** · 📚 [API documentation](https://flashalpha.com/docs) · 💹 [FlashAlpha options analytics API](https://flashalpha.com)
+> 🔑 **[Get a free API key at flashalpha.com →](https://flashalpha.com/?utm_source=github&utm_medium=readme&utm_campaign=repo-flashalpha-python&utm_content=intro)** · 📚 [API documentation](https://flashalpha.com/docs/lab-api-overview?utm_source=github&utm_medium=readme&utm_campaign=repo-flashalpha-python&utm_content=intro) · 💹 [FlashAlpha options analytics API](https://flashalpha.com/?utm_source=github&utm_medium=readme&utm_campaign=repo-flashalpha-python&utm_content=intro)
 
 ```bash
 pip install flashalpha
@@ -16,12 +16,20 @@ pip install flashalpha
 ## Quick Start
 
 ```python
+from datetime import datetime, timezone
+
 from flashalpha import FlashAlpha
 
 fa = FlashAlpha("YOUR_API_KEY")  # Get a free key at flashalpha.com
 
-# Gamma exposure by strike
-gex = fa.gex("SPY")
+# A Free key covers single stocks, one expiry per call.
+# Pick the first AAPL expiry after today (a same-day expiry needs Growth).
+today = datetime.now(timezone.utc).strftime("%Y-%m-%d")
+chain = fa.options("AAPL")
+expiry = min(e["expiration"] for e in chain["expirations"] if e["expiration"] > today)
+
+# Gamma exposure by strike for that expiry
+gex = fa.gex("AAPL", expiration=expiry)
 print(f"Net GEX: ${gex['net_gex']:,.0f}")
 # gamma_flip is None unless gamma_flip_status == "available" -- never format it
 # as a number without checking first.
@@ -31,7 +39,66 @@ for strike in gex["strikes"][:5]:
     print(f"  {strike['strike']}: net ${strike['net_gex']:,.0f}")
 ```
 
-Get your free API key at [flashalpha.com](https://flashalpha.com) — no credit card required.
+> Sample response, trimmed. Values are illustrative, not market data. Your key returns live numbers in the same shape.
+
+```json
+{
+  "symbol": "AAPL",
+  "underlying_price": 250.0,
+  "as_of": "2026-12-11T15:30:00Z",
+  "gamma_flip": 246.5,
+  "gamma_flip_status": "available",
+  "net_gex": 412500000,
+  "net_gex_label": "positive",
+  "strikes": [
+    {
+      "strike": 245.0,
+      "call_gex": 38200000,
+      "put_gex": -51700000,
+      "net_gex": -13500000,
+      "call_oi": 8400,
+      "put_oi": 11300,
+      "call_volume": 1920,
+      "put_volume": 2610,
+      "call_oi_change": 350,
+      "put_oi_change": -120
+    },
+    {
+      "strike": 250.0,
+      "call_gex": 96400000,
+      "put_gex": -42100000,
+      "net_gex": 54300000,
+      "call_oi": 21500,
+      "put_oi": 9200,
+      "call_volume": 5480,
+      "put_volume": 2050,
+      "call_oi_change": 1210,
+      "put_oi_change": 40
+    },
+    {
+      "strike": 255.0,
+      "call_gex": 71800000,
+      "put_gex": -9600000,
+      "net_gex": 62200000,
+      "call_oi": 16900,
+      "put_oi": 2300,
+      "call_volume": 3870,
+      "put_volume": 640,
+      "call_oi_change": 880,
+      "put_oi_change": -15
+    }
+  ],
+  "endpoint_version": "2026.12.04",
+  "data_as_of": {
+    "equity_feed": "2026-12-11T15:30:00Z",
+    "equity_options_feed": "2026-12-11T15:30:00Z"
+  }
+}
+```
+
+`fa.gex()` returns this JSON as a plain `dict`, typed as `GexResponse` for editor completion.
+
+Get your free API key at [flashalpha.com](https://flashalpha.com/?utm_source=github&utm_medium=readme&utm_campaign=repo-flashalpha-python&utm_content=quick-start). No credit card required.
 
 > **`gamma_flip` is nullable.** A dealer gamma flip is only published when the
 > level is well-determined, which is a minority of chains. When it is withheld,
@@ -84,6 +151,7 @@ deployment that produced it. That is every method on this client except the hand
 return a bare JSON array - see the note at the end of this section.
 
 ```python
+# GEX across all expiries needs Growth. ETFs such as SPY need Basic or higher.
 gex = fa.gex("SPY")
 
 print(gex["data_as_of"]["equity_options_feed"])  # 2026-08-25T18:48:58.204Z
@@ -136,8 +204,8 @@ response headers instead - but this client returns the parsed body only and does
 surface response headers, so the envelope is **not reachable through those methods**.
 Call the HTTP endpoint directly if you need provenance for one of them.
 
-Full reference: <https://flashalpha.com/docs/lab-api-overview#response-envelope> and the
-methodology whitepaper at <https://flashalpha.com/methodology#freshness-reporting>.
+Full reference: [flashalpha.com/docs/lab-api-overview#response-envelope](https://flashalpha.com/docs/lab-api-overview?utm_source=github&utm_medium=readme&utm_campaign=repo-flashalpha-python&utm_content=data-as-of#response-envelope) and the
+methodology whitepaper at [flashalpha.com/methodology#freshness-reporting](https://flashalpha.com/methodology?utm_source=github&utm_medium=readme&utm_campaign=repo-flashalpha-python&utm_content=data-as-of#freshness-reporting).
 
 ## Features
 
@@ -176,8 +244,8 @@ result = fa.screener(
 
 Cascading filters on expiries, strikes, and contracts (e.g. `expiries.days_to_expiry`,
 `strikes.call_oi`, `contracts.delta`) trim the tree at each level and return only the
-matching subtree. See the [Screener spec](https://flashalpha.com/docs/lab-api-screener)
-and [cookbook](https://flashalpha.com/docs/lab-api-screener-cookbook) for all fields,
+matching subtree. See the [Screener spec](https://flashalpha.com/docs/lab-api-screener?utm_source=github&utm_medium=readme&utm_campaign=repo-flashalpha-python&utm_content=screener)
+and [cookbook](https://flashalpha.com/docs/lab-api-screener-cookbook?utm_source=github&utm_medium=readme&utm_campaign=repo-flashalpha-python&utm_content=screener) for all fields,
 operators, and recipes.
 
 ### Options Exposure Analytics
@@ -185,12 +253,13 @@ operators, and recipes.
 Gamma exposure, delta exposure, vanna exposure, and charm exposure by strike. See where dealers are positioned and how they need to hedge.
 
 ```python
-gex = fa.gex("SPY")                                        # Gamma exposure
-dex = fa.dex("AAPL")                                       # Delta exposure
-vex = fa.vex("QQQ")                                        # Vanna exposure
-chex = fa.chex("NVDA")                                     # Charm exposure
+# ETFs such as SPY need Basic or higher. GEX across all expiries needs Growth.
+gex = fa.gex("SPY")                                        # Gamma exposure (Growth+)
+dex = fa.dex("AAPL")                                       # Delta exposure (Basic+)
+vex = fa.vex("QQQ")                                        # Vanna exposure (Basic+)
+chex = fa.chex("NVDA")                                     # Charm exposure (Basic+)
 
-levels = fa.exposure_levels("SPY")                          # Key levels
+levels = fa.exposure_levels("SPY")                          # Key levels (Basic+)
 print(f"Call wall: {levels['levels']['call_wall']}")
 print(f"Put wall: {levels['levels']['put_wall']}")
 print(f"Gamma flip: {levels['levels']['gamma_flip']} "
@@ -373,7 +442,7 @@ except RateLimitError as e:
 | **Growth** | 2,500 | + Exposure summary, narrative, 0DTE analytics, volatility analytics, option quotes, full-chain GEX, Kelly sizing |
 | **Alpha** | Unlimited | + Advanced volatility (SVI, variance surfaces, arbitrage detection, greeks surfaces, variance swap) |
 
-Get your API key at **[flashalpha.com](https://flashalpha.com)**
+Get your API key at **[flashalpha.com](https://flashalpha.com/?utm_source=github&utm_medium=readme&utm_campaign=repo-flashalpha-python&utm_content=api-plans)**
 
 ## All Methods
 
@@ -474,8 +543,8 @@ Use the `=F` suffix - bare `ES`/`NQ` are equities, not futures. In raw REST path
 
 ## Links
 
-- [FlashAlpha](https://flashalpha.com) — API keys, docs, pricing
-- [API Documentation](https://flashalpha.com/docs)
+- [FlashAlpha](https://flashalpha.com/?utm_source=github&utm_medium=readme&utm_campaign=repo-flashalpha-python&utm_content=links) — API keys, docs, pricing
+- [API Documentation](https://flashalpha.com/docs/lab-api-overview?utm_source=github&utm_medium=readme&utm_campaign=repo-flashalpha-python&utm_content=links)
 - [Examples](https://github.com/FlashAlpha-lab/flashalpha-examples) — runnable tutorials
 - [GEX Explained](https://github.com/FlashAlpha-lab/gex-explained) — gamma exposure theory and code
 - [0DTE Options Analytics](https://github.com/FlashAlpha-lab/0dte-options-analytics) — 0DTE pin risk, expected move, dealer hedging
