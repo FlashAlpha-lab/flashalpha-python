@@ -22,7 +22,7 @@ from flashalpha import FlashAlpha
 
 fa = FlashAlpha("YOUR_API_KEY")  # Get a free key at flashalpha.com
 
-# A Free key covers single stocks, one expiry per call.
+# A Free key covers stocks such as AAPL, with one later expiry per GEX call.
 # Pick the first AAPL expiry after today (a same-day expiry needs Growth).
 today = datetime.now(timezone.utc).strftime("%Y-%m-%d")
 chain = fa.options("AAPL")
@@ -31,8 +31,8 @@ expiry = min(e["expiration"] for e in chain["expirations"] if e["expiration"] > 
 # Gamma exposure by strike for that expiry
 gex = fa.gex("AAPL", expiration=expiry)
 print(f"Net GEX: ${gex['net_gex']:,.0f}")
-# gamma_flip is None unless gamma_flip_status == "available" -- never format it
-# as a number without checking first.
+# Use gamma_flip as a level only when gamma_flip_status is "available".
+# Any other status means the level is unverified or missing.
 print(f"Gamma flip: {gex['gamma_flip']} ({gex['gamma_flip_status']})")
 
 for strike in gex["strikes"][:5]:
@@ -100,14 +100,13 @@ for strike in gex["strikes"][:5]:
 
 Get your free API key at [flashalpha.com](https://flashalpha.com/?utm_source=github&utm_medium=readme&utm_campaign=repo-flashalpha-python&utm_content=quick-start). No credit card required.
 
-> **`gamma_flip` is nullable.** A dealer gamma flip is only published when the
-> level is well-determined, which is a minority of chains. When it is withheld,
-> `gamma_flip` is `null`, `regime` is `"unknown"`, and `gamma_flip_status` carries
-> a reason code (`no_boundary`, `insufficient_local_coverage`,
-> `insufficient_quote_quality`, `sensitive_root`, `uncertain_root_path`,
-> `stored_sign_mismatch`, `search_budget`, `quality_budget`). Only
-> `gamma_flip_status == "available"` guarantees a number; treat any other value -
-> including codes added in future - as "no level published".
+> **Check `gamma_flip_status` before using `gamma_flip`.** Use `gamma_flip` as a
+> level only when `gamma_flip_status` is `"available"`. Any other status means the
+> level is unverified or missing: `gamma_flip` can still hold a number, or it can
+> be `null`. Other status values are reason codes (`no_boundary`,
+> `insufficient_local_coverage`, `insufficient_quote_quality`, `sensitive_root`,
+> `uncertain_root_path`, `stored_sign_mismatch`, `search_budget`,
+> `quality_budget`). Treat codes added in future the same way.
 
 ## sell-window: should you sell options today?
 
@@ -213,7 +212,7 @@ methodology whitepaper at [flashalpha.com/methodology#freshness-reporting](https
 
 Filter and rank symbols in real time across your universe by gamma exposure,
 VRP, implied volatility, greeks, harvest scores, dealer flow risk, and custom
-formulas. Data is live from an in-memory store refreshed every 5-10 seconds.
+formulas. The screener computes results on demand.
 
 ```python
 # Harvestable VRP setups with low dealer flow risk

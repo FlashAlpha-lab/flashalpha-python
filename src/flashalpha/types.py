@@ -3585,8 +3585,7 @@ class FlowOptionLeaderboardResponse(TypedDict, total=False):
     """Cross-symbol option-flow leaderboard from
     ``GET /v1/flow/options/leaderboard``.
 
-    Top ``n`` net-dollar buyers and sellers over the window. Refreshes
-    about every 30s.
+    Top ``n`` net-dollar buyers and sellers over the window.
     Requires the Alpha plan.
     """
 
@@ -3645,7 +3644,7 @@ class FlowOutlierRow(TypedDict, total=False):
 
 class FlowOptionOutliersResponse(TypedDict, total=False):
     """Cross-symbol option-flow outliers from
-    ``GET /v1/flow/options/outliers``. Refreshes about every 30s.
+    ``GET /v1/flow/options/outliers``.
     Requires Alpha.
     """
 
@@ -3694,7 +3693,7 @@ class FlowStockLeaderRow(TypedDict, total=False):
 
 class FlowStockLeaderboardResponse(TypedDict, total=False):
     """Cross-symbol stock-flow leaderboard from
-    ``GET /v1/flow/stocks/leaderboard``. Refreshes about every 30s.
+    ``GET /v1/flow/stocks/leaderboard``.
     Requires Alpha.
     """
 
@@ -3716,7 +3715,7 @@ class FlowStockLeaderboardResponse(TypedDict, total=False):
 
 class FlowStockOutliersResponse(TypedDict, total=False):
     """Cross-symbol stock-flow outliers from
-    ``GET /v1/flow/stocks/outliers``. Refreshes about every 30s.
+    ``GET /v1/flow/stocks/outliers``.
     Requires Alpha.
     """
 

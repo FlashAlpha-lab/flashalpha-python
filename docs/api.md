@@ -31,13 +31,15 @@ Enter your API key in the **Authorize** button at the top, then expand any endpo
 
 **2. Make your first call:**
 
+With `FLASHALPHA_API_KEY` set to your key, replace `YYYY-MM-DD` with an expiry after today from `GET /v1/options/AAPL`.
+
 ```bash
-curl -H "X-Api-Key: YOUR_API_KEY" https://lab.flashalpha.com/v1/exposure/gex/SPY
+curl -H "X-Api-Key: $FLASHALPHA_API_KEY" "https://lab.flashalpha.com/v1/exposure/gex/AAPL?expiration=YYYY-MM-DD"
 ```
 
 **3. Explore the response** — you'll get gamma exposure by strike with OI, volume, and day-over-day changes.
 
-That's it. Every US equity and ETF symbol is supported. Data is fetched on-demand. Paid plans serve live data. A Free API key gets delayed data.
+That's it. A Free key can request GEX for stocks such as AAPL, one later expiry per call. ETFs and index symbols need Basic or higher. Whole-chain and same-day GEX need Growth or higher. Data is fetched on-demand. Paid plans serve live data. A Free API key gets delayed data.
 
 ---
 
@@ -102,7 +104,7 @@ https://lab.flashalpha.com/v1/symbols?apiKey=YOUR_API_KEY
 
 ### Flow Analytics
 
-Simulation-aware exposure that reflects intraday position changes (not just morning-broadcast settled OI). Pure additive layer — every `/v1/exposure/*` endpoint is unaffected. See [Flow vs Exposure](#flow-vs-exposure) for the difference.
+Simulation-aware exposure that reflects intraday position changes (not only morning-broadcast settled OI). Pure additive layer — every `/v1/exposure/*` endpoint is unaffected. See [Flow vs Exposure](#flow-vs-exposure) for the difference.
 
 - [`GET /v1/flow/levels/{symbol}`](#get-v1flowlevelssymbol) — Live gamma flip + call/put walls + max pain `Growth+`
 - [`GET /v1/flow/pin-risk/{symbol}`](#get-v1flowpin-risksymbol) — Live pin-risk score with full breakdown `Growth+`
@@ -338,9 +340,9 @@ curl -H "X-Api-Key: YOUR_API_KEY" \
 
 ## `GET /v1/surface/{symbol}`
 
-Returns the pre-computed volatility surface grid for a symbol. **Public endpoint — no authentication required.**
+Returns the volatility surface grid for a symbol. **Public endpoint — no authentication required.**
 
-The surface is pre-computed from SVI fits and updated periodically during market hours.
+The grid uses SVI fits.
 
 ### Parameters
 
@@ -1180,7 +1182,7 @@ If the symbol has no 0DTE expiry today (e.g. SPY on Tuesday/Thursday):
 
 Unified per-strike rowset joining GEX, DEX, VEX, CHEX, and DAG (delta-adjusted gamma)
 in one response, plus chain totals, the Line-in-the-Sand inflection strike, all
-gamma peaks (not just the single wall), and OPEX / triple-witching flags when an
+gamma peaks (not only the single wall), and OPEX / triple-witching flags when an
 expiration filter is supplied.
 
 **Requires Growth plan or higher.**
@@ -1715,7 +1717,7 @@ curl -H "X-Api-Key: YOUR_API_KEY" \
 
 ### Notes
 
-- The math is identical to the `skew_profiles[]` block returned by `/v1/volatility/{symbol}`; this endpoint just projects to a flatter term-structure shape and adds the `risk_reversal_25d` / `butterfly_25d` aliases.
+- The math is identical to the `skew_profiles[]` block returned by `/v1/volatility/{symbol}`; this endpoint projects to a flatter term-structure shape and adds the `risk_reversal_25d` / `butterfly_25d` aliases.
 - Expirations that don't have contracts close enough to the ±25Δ / ±10Δ targets to populate the wing IVs are dropped silently.
 
 ---
@@ -1779,7 +1781,7 @@ curl -H "X-Api-Key: YOUR_API_KEY" \
 | `implied_vol_index` | The index's ATM IV (decimal, e.g. `0.138` = 13.8%). |
 | `implied_vol_basket` | `Σ wᵢ σᵢ` after weight renormalisation across surviving constituents. |
 | `top_contributors[]` | Sorted descending by `contribution_to_basket_vol = wᵢ × σᵢ`. `Σ contribution == implied_vol_basket` by construction. |
-| `missing_symbols[]` | Constituents requested but dropped at controller time (no quote, no greeks snapshots, or no computable ATM IV). Constituents whose historical-close fetch returns empty are **kept** — they just contribute zero to the realized term. Surviving weights are renormalised internally. |
+| `missing_symbols[]` | Constituents requested but dropped at controller time (no quote, no greeks snapshots, or no computable ATM IV). Constituents whose historical-close fetch returns empty are **kept** — they contribute zero to the realized term. Surviving weights are renormalised internally. |
 
 ### Errors
 
@@ -1969,8 +1971,8 @@ curl -H "X-Api-Key: YOUR_API_KEY" https://lab.flashalpha.com/v1/macro/vix-state
 
 ## `GET /v1/universe`
 
-Curated tier-1 / tier-2 symbol directory — the symbols the screener
-background loop keeps pre-warmed in `MarketDataStore`. **Public — no auth
+Curated tier-1 / tier-2 symbol directory: the symbols the screener
+covers. **Public — no auth
 required**, so retail evaluators can introspect coverage before subscribing.
 
 ### Parameters
@@ -3045,7 +3047,7 @@ curl -H "X-Api-Key: YOUR_API_KEY" \
 
 ## Raw Flow Data
 
-These Alpha-only endpoints proxy intraday trade-flow JSON from the ingest service. Unlike the analytics endpoints above, these are pass-through responses and use `camelCase` field names. Cross-symbol scans refresh about every 30 seconds.
+These Alpha-only endpoints proxy intraday trade-flow JSON from the ingest service. Unlike the analytics endpoints above, these are pass-through responses and use `camelCase` field names.
 
 Common errors:
 
@@ -6071,4 +6073,5 @@ All endpoints return consistent error responses.
 - Implied volatility is smoothed via **SVI** (Stochastic Volatility Inspired) parameterization
 - Dealer position is the **opposite** of net exposure (dealers are counterparty)
 - OI changes are **day-over-day** deltas (when prior-day snapshot is available)
-- Any US equity or ETF symbol is supported. Data is fetched on-demand, paid plans serve live data, and a Free API key gets delayed data
+- A Free key can request GEX for stocks such as AAPL, one later expiry per call. ETFs and index symbols need Basic or higher. Whole-chain and same-day GEX need Growth or higher.
+- Data is fetched on-demand, paid plans serve live data, and a Free API key gets delayed data
