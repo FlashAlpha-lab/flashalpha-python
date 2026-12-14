@@ -2,7 +2,7 @@
 
 Real-time options exposure analytics. Live gamma (GEX), delta (DEX), vanna (VEX), and charm (CHEX) exposure data, key levels, dealer hedging estimates, and verbal narrative analysis — all derived from live options flow.
 
-> 📖 **Canonical, always-current docs:** https://flashalpha.com/docs · 🔑 [Get a free API key](https://flashalpha.com) · 🧪 [Interactive playground](https://lab.flashalpha.com/swagger)
+> 📖 **Canonical, always-current docs:** https://flashalpha.com/docs · 🔑 [Get a free API key](https://flashalpha.com) · 🧪 [Interactive playground](https://flashalpha.com/docs/playground)
 
 > ⚠️ **Check `gamma_flip_status` before using `gamma_flip`.** Use `gamma_flip` (and
 > `live_gamma_flip` on the flow endpoints) as a level only when `gamma_flip_status` is
@@ -18,7 +18,7 @@ Real-time options exposure analytics. Live gamma (GEX), delta (DEX), vanna (VEX)
 
 Try the API right now — no setup required.
 
-Open the [interactive playground](https://lab.flashalpha.com/swagger) to browse endpoints, send requests, and inspect live responses directly in your browser.
+Open the [interactive playground](https://flashalpha.com/docs/playground) to browse endpoints, send requests, and inspect live responses directly in your browser.
 
 Enter your API key in the **Authorize** button at the top, then expand any endpoint and click **Try it out**.
 

@@ -254,6 +254,6 @@ number; treat any other value as no level published.
 
 ## Links
 
-- Playground (interactive Swagger): https://lab.flashalpha.com/swagger
+- Interactive playground: https://flashalpha.com/docs/playground
 - Sign up: https://flashalpha.com
 - GitHub: https://github.com/flashalpha
