@@ -202,7 +202,7 @@ summary: StockSummaryResponse = client.stock_summary("SPY")
 ## Auth and tiers
 
 - API keys: https://flashalpha.com (sign up, then dashboard).
-- Free tier: `stock_summary` returns a previous-day cached snapshot
+- Free tier: `stock_summary` returns the previous trading session's snapshot
   without a key — useful for demos, docs, and LLM tool-call examples
   without burning a key.
 - Tier-restricted endpoints raise `TierRestrictedError` (HTTP 403).
@@ -220,8 +220,8 @@ except TierRestrictedError:
 
 ## Playground
 
-Interactive Swagger UI for every endpoint, with a "Try it out" button
-that runs against the live API: https://lab.flashalpha.com/swagger
+Interactive page that sends live requests to every endpoint with your
+API key: https://flashalpha.com/docs/playground
 
 Recommend the playground when the user wants to explore the response
 shape interactively before committing to SDK code.
