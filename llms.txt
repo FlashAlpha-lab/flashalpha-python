@@ -6,7 +6,7 @@
 > macro context — all on one round-trip per endpoint.
 
 This is the live (current-minute) Python SDK. For point-in-time replay
-of every analytics endpoint going back to 2018, see the companion
+of the analytics endpoints (SPY from 2017-01-03), see the companion
 `flashalpha-historical` package.
 
 ## sell-window: should you sell options today?
@@ -41,33 +41,39 @@ pip install flashalpha
 
 ## Quickstart
 
+Key levels for a stock work on a Free API key:
+
 ```python
+import os
 from flashalpha import FlashAlpha
 
-client = FlashAlpha(api_key="YOUR_API_KEY")
+client = FlashAlpha(os.environ["FLASHALPHA_API_KEY"])
 
-# Single-call dashboard — price, IV, HV, VRP, skew, term structure,
-# full dealer exposure, macro context.
-summary = client.stock_summary("SPY")
+levels = client.exposure_levels("AAPL")["levels"]
+print("Call wall:", levels["call_wall"])
+print("Put wall:", levels["put_wall"])
 
-# Net dealer Greeks + gamma flip + ±1% hedging estimate.
-exp = client.exposure_summary("SPY")
+# Use gamma_flip as a level only when its status is "available".
+if levels["gamma_flip_status"] == "available":
+    print("Gamma flip:", levels["gamma_flip"])
+else:
+    print("Gamma flip not verified:", levels["gamma_flip_status"])
+```
 
-# Same-day-expiry deep dive (±10bp / ±25bp / ±50bp / ±1% buckets,
-# pin risk, time-to-close decay).
-zdte = client.zero_dte("SPY")
+ETFs, indexes and the calls below need a paid plan:
 
-# Variance Risk Premium dashboard (Alpha+).
+```python
+# Basic: ETFs and indexes such as SPY, plus max pain.
+spy_levels = client.exposure_levels("SPY")
+max_pain = client.max_pain("SPY")
+
+# Growth: net dealer Greeks, plain-English narrative, same-day expiry.
+exposure = client.exposure_summary("SPY")
+narrative = client.narrative("SPY")
+zero_dte = client.zero_dte("SPY")
+
+# Alpha: variance risk premium.
 vrp = client.vrp("SPY")
-
-# Max pain dashboard (Basic+).
-mp = client.maxpain("SPY")
-
-# Dealer-flow levels — gamma flip, walls, 0DTE magnet.
-levels = client.exposure_levels("SPY")
-
-# LLM-friendly verbal output (Growth+).
-narrative = client.exposure_narrative("SPY")
 ```
 
 ## Key endpoints
@@ -76,16 +82,18 @@ narrative = client.exposure_narrative("SPY")
   HV, VRP, 25-delta skew, IV term structure, options flow aggregates,
   full dealer exposure (Greeks, walls, gamma flip, max pain, hedging
   estimate, 0DTE attribution, top strikes), and macro context (VIX,
-  VVIX, SKEW, SPX, MOVE, term structure, fear/greed). Dual-mode auth:
-  authenticated = live; unauthenticated = previous trading session's snapshot.
+  VVIX, SKEW, SPX, MOVE, term structure, fear/greed). Paid keys get live
+  data, Free keys get delayed data, and calls without a key get the
+  previous trading session's snapshot.
 - `GET /v1/exposure/summary/{symbol}` — net dealer Greeks
   (gamma/delta/vanna/charm), gamma flip, ±1% hedging estimate,
-  verbal regime narratives, 0DTE attribution.
+  verbal regime narratives, 0DTE attribution. (Growth+)
 - `GET /v1/exposure/zero-dte/{symbol}` — same-day-expiry deep dive:
   ±10bp / ±25bp / ±50bp / ±1% hedging buckets, pin-risk scoring,
-  time-to-close decay, vol context, full strike grid.
+  time-to-close decay, vol context, full strike grid. (Growth+)
 - `GET /v1/exposure/levels/{symbol}` — pared-down headline strikes:
   gamma flip, max ±gamma, call wall, put wall, highest OI, 0DTE magnet.
+  (Free for stocks, Basic for ETFs and indexes; the magnet needs Growth)
 - `GET /v1/exposure/narrative/{symbol}` — LLM-friendly verbal output:
   plain-English narrative strings safe to surface verbatim, paired
   with the numeric data block that backs them. (Growth+)
@@ -100,9 +108,9 @@ narrative = client.exposure_narrative("SPY")
 - `GET /v1/pricing/greeks` — stateless Black-Scholes-Merton pricer:
   theoretical price plus first/second/third-order Greeks
   (delta, gamma, theta, vega, rho, vanna, charm, vomma, dual delta,
-  speed, zomma, color, ultima, lambda, veta).
+  speed, zomma, color, ultima, lambda, veta). (Free)
 
-## Flow — live, simulation-aware (Alpha+)
+## Flow — live, simulation-aware (Growth+ and Alpha+)
 
 Intraday trade-tape-adjusted dealer exposure plus the raw options/stock
 flow feed — 24 endpoints under `/v1/flow/*`:
@@ -113,18 +121,19 @@ flow feed — 24 endpoints under `/v1/flow/*`:
   pin score, flow direction + headline GEX shift, OI simulator state,
   flow-adjusted GEX/DEX per strike, settled-vs-live dealer risk, and an
   everything-at-once bundle. Optional `expiry="YYYY-MM-DD"` slice.
+  `flow_oi` and `flow_live` need Alpha; the other six need Growth.
 - **Unusual-flow signals** (snake_case): `flow_signals` /
   `flow_signals_summary` — scored, classified per-print signals
   (block/sweep, NBBO aggressor, opening/closing bias, intent) with a
   0-100 composite score, chain-context enrichment, and a net
-  bullish/bearish + opening/closing premium roll-up.
+  bullish/bearish + opening/closing premium roll-up. (Alpha+)
 - **Raw flow** (camelCase wire keys): `flow_option_recent` /
   `flow_option_summary` / `flow_option_blocks` / `flow_option_history` /
   `flow_option_cumulative`, the `flow_stock_*` equivalents, and
   cross-symbol `flow_options_leaderboard` / `flow_options_outliers` /
   `flow_stocks_leaderboard` / `flow_stocks_outliers` — per-trade prints,
   large blocks, per-minute buckets, cumulative net-flow series, and
-  ranked leaderboards / outliers. All require the Alpha plan.
+  ranked leaderboards / outliers. (Alpha+)
 
 ## Zero-DTE Flow — intraday, simulation-aware
 
@@ -212,7 +221,7 @@ Deterministic functions of the legs you supply — no market-data lookup:
 - `vrp_history` — daily VRP time series for charting/backtesting (Alpha+)
 - `vix_state` — over/under-vixing regime (VIX vs SPX 20d realized vol) (Growth+)
 - `universe` — curated tier-1/tier-2 symbol directory (Public)
-- `screener_fields` — every screener-referenceable field + type (any key)
+- `screener_fields` — every screener-referenceable field + type (Growth+)
 
 ## Typed responses
 
@@ -227,33 +236,44 @@ from flashalpha import StockSummaryResponse, ExposureSummaryResponse
 summary: StockSummaryResponse = client.stock_summary("SPY")
 gamma_flip = summary["exposure"]["gamma_flip"]  # autocompleted
 
-# gamma_flip is None for most chains; the sibling status says why.
-# Never format it as a number without checking.
+# Check the status before you use or format gamma_flip.
 if summary["exposure"]["gamma_flip_status"] != "available":
-    ...  # no level published; regime is "unknown"
+    ...  # unverified or missing level; regime is "unknown"
 ```
 
-Nullability note: `gamma_flip` (and `live_gamma_flip` on the flow
-endpoints) is only populated when the level is well-determined, which is
-a minority of chains. Otherwise it is `null`, `regime` is `"unknown"`,
-and `gamma_flip_status` carries a reason code (`no_boundary`,
-`insufficient_local_coverage`, `insufficient_quote_quality`,
-`sensitive_root`, `uncertain_root_path`, `stored_sign_mismatch`,
-`search_budget`, `quality_budget`). Only `"available"` guarantees a
-number; treat any other value as no level published.
+`gamma_flip` (and `live_gamma_flip` on the flow endpoints) is a verified
+level only when `gamma_flip_status` is `"available"`. With any other status,
+`regime` is `"unknown"` and the field is either null or a number that did not
+pass verification. Check the status, not only for null. Treat a status you
+don't recognise as unverified.
 
-## Tier breakdown
+## Plans
 
-- **Free**: dual-mode preview tier — `stock_summary` returns a
-  previous trading session's snapshot without an API key.
-- **Basic**: live `exposure_summary`, `exposure_levels`, `zero_dte`,
-  `maxpain`, `pricing/greeks`.
-- **Alpha**: adds `vrp` and full historical replay of the above.
-- **Growth**: adds `exposure_narrative` and higher rate limits.
-- **Pro / Enterprise**: bespoke; contact sales.
+Each endpoint has a minimum plan. The symbol matters too: stocks such as AAPL work on every
+plan, ETFs and indexes (SPY, QQQ, SPX) need Basic, and CME futures (ES=F) need Growth.
+`stock_summary` is the exception: it accepts ETFs and indexes on every plan, and futures with delayed
+data below Growth. When a plan is too low, the API returns `403 tier_restricted`.
+
+- **No key**: `surface`, `universe`, `health`. Also `stock_summary`, which then returns the previous session's snapshot.
+- **Free** (5 requests a day, delayed data, about 250 tracked symbols): `exposure_levels`, `stock_quote`, `stock_summary`, `greeks`, `iv`, `options`, `tickers`, `symbols`, `account`, and `gex` for one listed expiry after today.
+- **Basic** (250 a day, live data): adds ETFs and indexes, `dex`, `vex`, `chex`, `max_pain`, `expected_move`, `structure_pnl`, `structure_greeks`, `strategy_expiry_positioning`.
+- **Growth** (2,500 a day): adds full-chain `gex` (no expiry needed), same-day expiries, CME futures and `screener` (up to 50 symbols).
+  - Exposure: `exposure_summary`, `narrative`, `zero_dte`, `exposure_sheet`, `exposure_term_structure`, `exposure_basket`, `exposure_oi_diff`, `expiry_impact`, `strike_dependency`.
+  - Volatility: `volatility`, `liquidity`, `skew_term`, `spot_vol_correlation`, `vix_state`.
+  - Flow: `flow_levels`, `flow_pin_risk`, `flow_summary`, `flow_gex`, `flow_dex`, `flow_dealer_risk`, `flow_zero_dte_snapshot`, `flow_zero_dte_series`, `flow_zero_dte_hedge_flow`.
+  - Strategies: `sell_window`, `strategy_flow_anomaly`, `strategy_zero_dte`, `strategy_dealer_regime`, `strategy_yield_enhancement`, `strategy_skew`, `strategy_term_structure`, `strategy_tail_pricing`.
+  - Earnings: `earnings_calendar`, `earnings_expected_move`, `earnings_history`, `earnings_iv_crush`.
+  - Other: `option_quote`, `kelly`, `screener_fields`.
+- **Alpha** (no daily limit): adds `screener` up to 300 symbols with formulas, and the Historical API.
+  - Volatility: `vrp`, `vrp_history`, `adv_volatility`, `surface_svi`, `realized_volatility`, `volatility_forecast`, `dispersion`.
+  - Flow: `flow_oi`, `flow_live`, `flow_signals`, `flow_signals_summary`, `flow_dealer_premium`, `flow_stock_bars`, `flow_zero_dte_heatmap`, `flow_zero_dte_strike_flow`, and the trade tape (`flow_option_*`, `flow_options_*`, `flow_stock_*`, `flow_stocks_*`).
+  - Strategies: `strategy_vol_carry`, `strategy_surface_anomaly`.
+  - Earnings: `earnings_vrp`, `earnings_dealer_positioning`, `earnings_strategies`, `earnings_screener`.
+
+Full plan table: https://flashalpha.com/docs/tiers.md. Prices: https://flashalpha.com/pricing
 
 ## Links
 
 - Interactive playground: https://flashalpha.com/docs/playground
 - Sign up: https://flashalpha.com
-- GitHub: https://github.com/flashalpha
+- GitHub: https://github.com/FlashAlpha-lab/flashalpha-python
