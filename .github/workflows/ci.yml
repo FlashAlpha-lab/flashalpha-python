@@ -16,4 +16,4 @@ jobs:
         with:
           python-version: ${{ matrix.python-version }}
       - run: pip install -e ".[dev]"
-      - run: pytest tests/test_client.py -v
+      - run: pytest tests/test_client.py tests/test_quickstart.py -v
