@@ -1,6 +1,10 @@
-"""FlashAlpha SDK quick start — get running in 3 minutes."""
+"""FlashAlpha SDK quick start - runs on a Free API key and makes 4 requests."""
+
+from datetime import date
 
 from flashalpha import FlashAlpha
+
+SYMBOL = "AAPL"  # Free covers single stocks. ETFs such as SPY need Basic or higher.
 
 
 def flip(payload):
@@ -19,42 +23,32 @@ def flip(payload):
 # 1. Initialize with your API key
 fa = FlashAlpha("YOUR_API_KEY")
 
-# 2. Get gamma exposure for SPY
-gex = fa.gex("SPY")
-print(f"SPY Net GEX: ${gex['net_gex']:,.0f}")
-print(f"Gamma flip: {flip(gex)}")
-print(f"Regime: {gex['net_gex_label']}")
+# 2. Pick the next listed expiration (request 1)
+listed = [e["expiration"] for e in fa.options(SYMBOL)["expirations"]]
+expiry = next(e for e in sorted(listed) if e > date.today().isoformat())
+
+# 3. Get gamma exposure for that expiration (request 2)
+# GEX across all expirations at once needs Growth or higher.
+gex = fa.gex(SYMBOL, expiration=expiry)
+spot = gex["underlying_price"]
+print(f"{SYMBOL} at ${spot:.2f}, {expiry} expiration")
+print(f"Net GEX: ${gex['net_gex']:,.0f} ({gex['net_gex_label']})")
 print()
 
-# 3. Key support/resistance levels
-levels = fa.exposure_levels("SPY")["levels"]
-print(f"Call wall (resistance): {levels['call_wall']}")
-print(f"Put wall (support):     {levels['put_wall']}")
-print(f"Gamma flip:             {flip(levels)}")
-print(f"0DTE magnet:            {levels['zero_dte_magnet']}")
+# 4. Key levels across the chain (request 3)
+levels = fa.exposure_levels(SYMBOL)["levels"]
+print(f"Call wall:  {levels['call_wall']}")
+print(f"Put wall:   {levels['put_wall']}")
+print(f"Gamma flip: {flip(levels)}")
 print()
 
-# 4. Stock quote
-quote = fa.stock_quote("SPY")
-print(f"SPY: ${quote['mid']:.2f} (bid {quote['bid']:.2f} / ask {quote['ask']:.2f})")
-print()
-
-# 5. BSM greeks calculator
-greeks = fa.greeks(spot=580, strike=580, dte=30, sigma=0.18)
-print("BSM Greeks (580C, 30 DTE, 18% vol):")
-print(f"  Price:  ${greeks['theoretical_price']:.2f}")
-print(f"  Delta:  {greeks['first_order']['delta']:.4f}")
-print(f"  Gamma:  {greeks['first_order']['gamma']:.6f}")
-print(f"  Theta:  {greeks['first_order']['theta']:.4f}")
-print(f"  Vega:   {greeks['first_order']['vega']:.4f}")
-print(f"  Vanna:  {greeks['second_order']['vanna']:.6f}")
-print()
-
-# 6. Implied volatility solver
-iv_result = fa.iv(spot=580, strike=580, dte=30, price=12.69)
-print(f"IV from $12.69 premium: {iv_result['implied_volatility_pct']:.1f}%")
-print()
-
-# 7. Account info
-account = fa.account()
-print(f"Plan: {account['plan']} | Remaining: {account['remaining']}")
+# 5. BSM greeks for an at-the-money call at 30% volatility (request 4)
+strike = round(spot)
+greeks = fa.greeks(spot=spot, strike=strike, dte=30, sigma=0.30)
+print(f"BSM greeks ({strike} call, 30 days, 30% vol):")
+print(f"  Price: ${greeks['theoretical_price']:.2f}")
+print(f"  Delta: {greeks['first_order']['delta']:.4f}")
+print(f"  Gamma: {greeks['first_order']['gamma']:.6f}")
+print(f"  Theta: {greeks['first_order']['theta']:.4f}")
+print(f"  Vega:  {greeks['first_order']['vega']:.4f}")
+print(f"  Vanna: {greeks['second_order']['vanna']:.6f}")
