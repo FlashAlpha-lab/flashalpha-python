@@ -222,8 +222,8 @@ Every authenticated response includes rate limit headers:
 |------|---------------|--------|
 | Free | 5 | Stock quotes, gamma exposure by strike (GEX, levels), BSM greeks, IV solver, tickers, options meta, symbols, surface, stock summary (previous session's snapshot for unauthenticated, live for authenticated) |
 | Basic | 250 | Everything in Free + delta/vanna/charm exposure (DEX/VEX/CHEX) + index symbols + max pain analysis |
-| Growth | 2,500 | + Exposure summary, narrative, history, 0DTE analytics, volatility analytics, option quotes, full-chain GEX (no expiry filter), Kelly sizing, **flow analytics** (`/v1/flow/levels`, `/pin-risk`, `/summary`, `/gex`, `/dex`, `/dealer-risk`) |
-| Alpha | Unlimited | + Advanced volatility (SVI, variance surfaces, arbitrage detection, greeks surfaces, var swap), VRP analytics (risk premium, z-score, percentile, directional VRP, term structure, GEX/vanna-conditioned regime, strategy suitability scores, dealer flow risk, macro context), SVI-smoothed IV on option quotes, **raw OI simulator state** (`/v1/flow/oi`), **flow bundle** (`/v1/flow/live`), **unusual-flow signal feed** (`/v1/flow/signals`), and raw option/stock flow data (`/v1/flow/options/*`, `/v1/flow/stocks/*`) |
+| Growth | 10,000 | + Exposure summary, narrative, history, 0DTE analytics, volatility analytics, option quotes, full-chain GEX (no expiry filter), Kelly sizing, **flow analytics** (`/v1/flow/levels`, `/pin-risk`, `/summary`, `/gex`, `/dex`, `/dealer-risk`), and the **Historical API** for the last 12 months on these endpoints (historical requests do not count toward the daily limit) |
+| Alpha | Unlimited | + Advanced volatility (SVI, variance surfaces, arbitrage detection, greeks surfaces, var swap), VRP analytics (risk premium, z-score, percentile, directional VRP, term structure, GEX/vanna-conditioned regime, strategy suitability scores, dealer flow risk, macro context), SVI-smoothed IV on option quotes, **raw OI simulator state** (`/v1/flow/oi`), **flow bundle** (`/v1/flow/live`), **unusual-flow signal feed** (`/v1/flow/signals`), and raw option/stock flow data (`/v1/flow/options/*`, `/v1/flow/stocks/*`), and the full historical archive |
 | Enterprise | Unlimited | Full access + admin endpoints |
 
 ### Index Symbols
@@ -1435,7 +1435,7 @@ Abridged; values are illustrative.
 
 - Contract GEX = `gamma × OI × 100 × spot² × 0.01`. Gross sums magnitudes; net applies calls positive / puts negative. The sign is a convention, not observed dealer inventory.
 - Eligible contracts use the standard root and a 100-share multiplier with valid strike, OI and gamma. An expiring contract leaves the model at 16:00 ET (`valuation_horizon_elapsed`) and is excluded from 16:15 ET (`last_trading_elapsed`); early-close expiries are excluded until their clocks are verified.
-- Historical replay: the same route on `historical.flashalpha.com` with `at=` (Alpha+). Date-only `at` uses 15:55 ET. See the [trader-context reference](https://lab.flashalpha.com/llms/trader-context.md).
+- Historical replay: the same route on `historical.flashalpha.com` with `at=` (Growth: the last 12 months; Alpha: the full archive). Date-only `at` uses 15:55 ET. See the [trader-context reference](https://lab.flashalpha.com/llms/trader-context.md).
 
 ---
 
@@ -4938,7 +4938,7 @@ Covered symbols: `SPY`, `QQQ`, `IWM`. Any other symbol returns every window as `
 
 The answer is set from the previous session's close and stays fixed for the session. It switches at the close (16:00 ET, 13:00 ET on early-close days): before the close it is for the current session, after the close and on closed days it is for the next session.
 
-**Plans:** Basic or higher through November 2026, Growth or higher from December 1, 2026. Backtesting from Alpha: the historical API returns the answer for any past session with `?at=`. On it, the strikes come from the archive chain at `at`; the backtests entered at 09:35 ET, so `at=<session>T09:35:00` returns the backtest's entry strikes. From the live launch on, the action and trades match what this endpoint answered at that time. Before it they are rebuilt from the archive with the same rules. See the [backtest](https://flashalpha.com/articles/sell-window-backtest-every-trade-2018-2026) and the [trading guide](https://flashalpha.com/articles/complete-guide-trading-sell-window-spy-qqq-iwm).
+**Plans:** Basic or higher through November 2026, Growth or higher from December 1, 2026. Backtesting: the historical API returns the answer for a past session with `?at=` (Growth: the last 12 months; Alpha: any past session). On it, the strikes come from the archive chain at `at`; the backtests entered at 09:35 ET, so `at=<session>T09:35:00` returns the backtest's entry strikes. From the live launch on, the action and trades match what this endpoint answered at that time. Before it they are rebuilt from the archive with the same rules. See the [backtest](https://flashalpha.com/articles/sell-window-backtest-every-trade-2018-2026) and the [trading guide](https://flashalpha.com/articles/complete-guide-trading-sell-window-spy-qqq-iwm).
 
 How strikes are picked (the backtests' contract rules): only out-of-the-money contracts with a bid above zero, a bid/ask spread of at most 20% of the mid and open interest of at least 250. Among those, the contract whose delta is closest to the trade's target and within 0.05 of it; ties go to the tighter spread, then the higher open interest. A trade whose legs cannot all be found in the chain is left out, because the backtest could not have filled it either.
 
@@ -5032,7 +5032,7 @@ A sell day (SPY, 2026-10-16; the first window and two of its trades shown):
 | --- | --- | --- |
 | 403 | `tier_restricted` | Caller is below the required plan. |
 
-The historical API version (`GET /v1/strategies/sell-window/{symbol}?at=...` on the historical host, Alpha or higher) also returns `400 invalid_at` when `at` is malformed, in the future, or a time that does not exist in ET (the daylight-saving gap).
+The historical API version (`GET /v1/strategies/sell-window/{symbol}?at=...` on the historical host, Growth or higher) also returns `400 invalid_at` when `at` is malformed, in the future, or a time that does not exist in ET (the daylight-saving gap).
 
 ---
 

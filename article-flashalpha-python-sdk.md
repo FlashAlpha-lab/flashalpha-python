@@ -41,7 +41,7 @@ The SDK wraps every live endpoint in the FlashAlpha API:
 | **Exposure analytics** | `gex()`, `dex()`, `vex()`, `chex()`, `exposure_levels()`, `exposure_summary()`, `narrative()` | Free+ / Growth+ |
 | **0DTE analytics** | `zero_dte()` | Growth+ |
 | **Market data** | `stock_quote()`, `option_quote()`, `stock_summary()`, `surface()` | Free+ / Growth+ |
-| **Historical data** | `historical_stock_quote()`, `historical_option_quote()` | Free+ |
+| **Historical data** | `historical_stock_quote()`, `historical_option_quote()` | Growth+ |
 | **Pricing** | `greeks()`, `iv()`, `kelly()` | Free+ / Growth+ |
 | **Volatility** | `volatility()`, `adv_volatility()` | Growth+ / Alpha+ |
 | **Reference** | `tickers()`, `options()`, `symbols()`, `account()`, `health()` | Free+ |
@@ -276,9 +276,9 @@ Runnable Python examples covering the full API:
 
 | Plan | Daily Requests | Access |
 |------|---------------|--------|
-| **Free** | 10 | Stock quotes, GEX/DEX/VEX/CHEX by strike, levels, BSM greeks, IV, historical quotes, vol surface, stock summary |
+| **Free** | 5 | Stock quotes, GEX/DEX/VEX/CHEX by strike, levels, BSM greeks, IV, vol surface, stock summary |
 | **Basic** | 250 | Everything in Free + index symbols (SPX, VIX, RUT) |
-| **Growth** | 2,500 | + Exposure summary, narrative, 0DTE analytics, volatility analytics, option quotes, full-chain GEX, Kelly sizing |
+| **Growth** | 10,000 | + Exposure summary, narrative, 0DTE analytics, volatility analytics, option quotes, full-chain GEX, Kelly sizing, historical quotes, Historical API for the last 12 months |
 | **Alpha** | Unlimited | + Advanced volatility (SVI parameters, variance surfaces, arbitrage detection, greeks surfaces, variance swap pricing) |
 
 Get your free API key at [flashalpha.com](https://flashalpha.com).

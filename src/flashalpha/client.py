@@ -1234,7 +1234,8 @@ class FlashAlpha:
     The answer is set from the previous session's close and stays fixed for the
     session. Any symbol other than SPY, QQQ or IWM returns every window as
     ``unavailable``. Requires Basic+ through November 2026, Growth+ from
-    December 1, 2026. Backtest any session with ``flashalpha-historical`` (Alpha+).
+    December 1, 2026. Backtest past sessions with ``flashalpha-historical`` (Growth+:
+    the last 12 months on Growth, the full archive on Alpha).
 
     Docs: https://flashalpha.com/docs/lab-api-strategies-sell-window
     """
