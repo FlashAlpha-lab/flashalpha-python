@@ -11,7 +11,7 @@ of the analytics endpoints (SPY from 2017-01-03), see the companion
 
 ## sell-window: should you sell options today?
 
-`fa.sell_window(symbol)` calls `GET /v1/strategies/sell-window/{symbol}`. Answers "should you sell options today?" every session for SPY, QQQ and IWM: sell, skip or unavailable for four listed expiries, with the trades to place on a sell (strikes, quotes, exit rule). More than 5 million backtests led to this endpoint. Own response shape (`SellWindowResponse`), not the strategy decision envelope. Live answers need Basic or higher through November 2026, and Growth or higher from December 1, 2026. Backtesting any past session needs Alpha or higher.
+`fa.sell_window(symbol)` calls `GET /v1/strategies/sell-window/{symbol}`. Answers "should you sell options today?" every session for SPY, QQQ and IWM: sell, skip or unavailable for four listed expiries, with the trades to place on a sell (strikes, quotes, exit rule). More than 5 million backtests led to this endpoint. Own response shape (`SellWindowResponse`), not the strategy decision envelope. Live answers need Basic or higher through November 2026, and Growth or higher from December 1, 2026. Backtesting past sessions needs Growth or higher: Growth covers the last 12 months, Alpha the full archive.
 
 Backtest, 2018 to 2026, against selling the same trades every day: at the same trade size, max drawdown $255k vs $959k and Sharpe ratio 0.76 vs 0.61; sized to the same max drawdown, total P&L $3.55M vs $2.32M. These are two separate choices, not one result. Past results do not guarantee future returns, and this is data, not investment advice.
 
@@ -257,14 +257,14 @@ data below Growth. When a plan is too low, the API returns `403 tier_restricted`
 - **No key**: `surface`, `universe`, `health`. Also `stock_summary`, which then returns the previous session's snapshot.
 - **Free** (5 requests a day, delayed data, about 250 tracked symbols): `exposure_levels`, `stock_quote`, `stock_summary`, `greeks`, `iv`, `options`, `tickers`, `symbols`, `account`, and `gex` for one listed expiry after today.
 - **Basic** (250 a day, live data): adds ETFs and indexes, `dex`, `vex`, `chex`, `max_pain`, `expected_move`, `structure_pnl`, `structure_greeks`, `strategy_expiry_positioning`.
-- **Growth** (2,500 a day): adds full-chain `gex` (no expiry needed), same-day expiries, CME futures and `screener` (up to 50 symbols).
+- **Growth** (10,000 a day): adds full-chain `gex` (no expiry needed), same-day expiries, CME futures, `screener` (up to 50 symbols) and the Historical API for the last 12 months (historical requests count toward the daily limit).
   - Exposure: `exposure_summary`, `narrative`, `zero_dte`, `exposure_sheet`, `exposure_term_structure`, `exposure_basket`, `exposure_oi_diff`, `expiry_impact`, `strike_dependency`.
   - Volatility: `volatility`, `liquidity`, `skew_term`, `spot_vol_correlation`, `vix_state`.
   - Flow: `flow_levels`, `flow_pin_risk`, `flow_summary`, `flow_gex`, `flow_dex`, `flow_dealer_risk`, `flow_zero_dte_snapshot`, `flow_zero_dte_series`, `flow_zero_dte_hedge_flow`.
   - Strategies: `sell_window`, `strategy_flow_anomaly`, `strategy_zero_dte`, `strategy_dealer_regime`, `strategy_yield_enhancement`, `strategy_skew`, `strategy_term_structure`, `strategy_tail_pricing`.
   - Earnings: `earnings_calendar`, `earnings_expected_move`, `earnings_history`, `earnings_iv_crush`.
   - Other: `option_quote`, `kelly`, `screener_fields`.
-- **Alpha** (no daily limit): adds `screener` up to 300 symbols with formulas, and the Historical API.
+- **Alpha** (no daily limit): adds `screener` up to 300 symbols with formulas, and the full Historical API archive since 2017.
   - Volatility: `vrp`, `vrp_history`, `adv_volatility`, `surface_svi`, `realized_volatility`, `volatility_forecast`, `dispersion`.
   - Flow: `flow_oi`, `flow_live`, `flow_signals`, `flow_signals_summary`, `flow_dealer_premium`, `flow_stock_bars`, `flow_zero_dte_heatmap`, `flow_zero_dte_strike_flow`, and the trade tape (`flow_option_*`, `flow_options_*`, `flow_stock_*`, `flow_stocks_*`).
   - Strategies: `strategy_vol_carry`, `strategy_surface_anomaly`.
