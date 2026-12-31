@@ -542,28 +542,30 @@ class FlashAlpha:
             params["limit"] = limit
         return self._get("/v1/universe", params or None)
 
-    # ── Flow (live, simulation-aware) - requires the Alpha plan ──────
+    # ── Flow (live, simulation-aware) ───────────────────────────────
     #
     # Analytics endpoints (snake_case wire shape) fold today's intraday
     # trade tape into the settled book. All accept an optional
     # ``expiry="YYYY-MM-DD"`` to slice to a single expiration cycle.
+    # levels, pin-risk, summary, gex, dex and dealer-risk need Growth+;
+    # oi and live need Alpha+.
 
     def flow_levels(self, symbol: str, *, expiry: str | None = None) -> FlowLevelsResponse:
-        """Live gamma flip / call & put walls / max pain. Requires Alpha."""
+        """Live gamma flip / call & put walls / max pain. Requires Growth+."""
         params: dict[str, Any] = {}
         if expiry:
             params["expiry"] = expiry
         return self._get(f"/v1/flow/levels/{_seg(symbol)}", params or None)
 
     def flow_pin_risk(self, symbol: str, *, expiry: str | None = None) -> FlowPinRiskResponse:
-        """0DTE pin-risk score + component breakdown. Requires Alpha."""
+        """0DTE pin-risk score + component breakdown. Requires Growth+."""
         params: dict[str, Any] = {}
         if expiry:
             params["expiry"] = expiry
         return self._get(f"/v1/flow/pin-risk/{_seg(symbol)}", params or None)
 
     def flow_summary(self, symbol: str, *, expiry: str | None = None) -> FlowSummaryResponse:
-        """At-a-glance flow direction + headline GEX shift. Requires Alpha."""
+        """At-a-glance flow direction + headline GEX shift. Requires Growth+."""
         params: dict[str, Any] = {}
         if expiry:
             params["expiry"] = expiry
@@ -577,21 +579,21 @@ class FlashAlpha:
         return self._get(f"/v1/flow/oi/{_seg(symbol)}", params or None)
 
     def flow_gex(self, symbol: str, *, expiry: str | None = None) -> FlowGexResponse:
-        """Live (flow-adjusted) GEX + per-strike profile. Requires Alpha."""
+        """Live (flow-adjusted) GEX + per-strike profile. Requires Growth+."""
         params: dict[str, Any] = {}
         if expiry:
             params["expiry"] = expiry
         return self._get(f"/v1/flow/gex/{_seg(symbol)}", params or None)
 
     def flow_dex(self, symbol: str, *, expiry: str | None = None) -> FlowDexResponse:
-        """Live (flow-adjusted) DEX + per-strike profile. Requires Alpha."""
+        """Live (flow-adjusted) DEX + per-strike profile. Requires Growth+."""
         params: dict[str, Any] = {}
         if expiry:
             params["expiry"] = expiry
         return self._get(f"/v1/flow/dex/{_seg(symbol)}", params or None)
 
     def flow_dealer_risk(self, symbol: str, *, expiry: str | None = None) -> FlowDealerRiskResponse:
-        """Settled-vs-live dealer GEX/DEX + flow adjustment. Requires Alpha."""
+        """Settled-vs-live dealer GEX/DEX + flow adjustment. Requires Growth+."""
         params: dict[str, Any] = {}
         if expiry:
             params["expiry"] = expiry

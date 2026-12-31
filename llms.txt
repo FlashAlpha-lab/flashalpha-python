@@ -127,6 +127,43 @@ listed expiration after today. Python helpers in `flashalpha.cli`: `main(argv=No
 `next_expiry(expirations, today)`, `format_gex(resp, expiry, top=10)`, `format_levels(resp)`.
 Docs: https://flashalpha.com/docs
 
+### More commands: Black-Scholes Greeks CLI, IV, account, max pain command line, options flow CLI
+
+```bash
+flashalpha greeks --spot 100 --strike 105 --dte 30 --sigma 0.25   # Free
+flashalpha iv --spot 100 --strike 105 --dte 30 --price 2.5        # Free
+flashalpha account                                                # Free
+flashalpha maxpain AAPL                                           # Basic plan
+flashalpha flow AAPL                                              # Alpha plan
+flashalpha flow AAPL --summary                                    # Growth plan
+```
+
+- `greeks --spot S --strike K --dte D --sigma V [--type call|put] [--r R] [--q Q] [--json]`:
+  `GET /v1/pricing/greeks`. Prints `theoretical_price`, then first order (delta, gamma, theta,
+  vega, rho), second order (vanna, charm, vomma, dual_delta), third order (speed, zomma, color,
+  ultima). No SYMBOL.
+- `iv --spot S --strike K --dte D --price P [--type call|put] [--r R] [--q Q] [--json]`:
+  `GET /v1/pricing/iv`. Prints `implied_volatility` and `implied_volatility_pct`. A 422 (price
+  outside the arbitrage-free range) exits 1. No SYMBOL.
+- `account [--json]`: `GET /v1/account`. Prints `plan`, `daily_limit`, `usage_today`,
+  `remaining`, `resets_at`; never `email` or `user_id`, not even with `--json`.
+- `maxpain SYMBOL [--expiration YYYY-MM-DD] [--json]`: `GET /v1/maxpain/{symbol}`, Basic plan.
+  Prints `max_pain_strike`, `distance`, `expiration`, `put_call_oi_ratio`, `pin_probability`,
+  `dealer_alignment` (alignment, gamma_flip, call_wall, put_wall) and up to 5 rows of
+  `max_pain_by_expiration`. The text leaves out `signal` and `dealer_alignment.description`.
+- `flow SYMBOL [--min-score N] [--structure block|sweep] [--window-minutes N] [--limit N=10]
+  [--expiry YYYY-MM-DD] [--json]`: `GET /v1/flow/signals/{symbol}`, Alpha plan. A table of
+  `ts`, `expiry`, `strike`, `right`, `side`, `size`, `premium`, `structure`, `aggressor`,
+  `open_close_bias`, `score`; `intent`, `conviction` and `tags` only with `--json`.
+- `flow SYMBOL --summary [--expiry YYYY-MM-DD] [--json]`: `GET /v1/flow/summary/{symbol}`, Growth
+  plan. Prints `flow_direction`, `live_gex`, `flow_gex_pct_shift` (`n/a` when null),
+  `contracts_with_flow`, `contracts_total`.
+
+Numbers are checked before any request (spot, strike, sigma, price finite and > 0; dte >= 0); a
+bad one exits 2. A 403 exits 1 with one line naming the plan. Formatters in `flashalpha.cli`:
+`format_greeks`, `format_iv`, `format_account`, `format_max_pain`, `format_flow_signals`,
+`format_flow_summary`.
+
 ## Options data as pandas DataFrames (options chain pandas, GEX dataframe)
 
 `pip install "flashalpha[pandas]"` adds two methods. pandas is imported only when they are

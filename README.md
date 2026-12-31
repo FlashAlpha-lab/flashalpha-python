@@ -5,7 +5,7 @@
 [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](https://opensource.org/licenses/MIT)
 [![CI](https://github.com/FlashAlpha-lab/flashalpha-python/actions/workflows/ci.yml/badge.svg)](https://github.com/FlashAlpha-lab/flashalpha-python/actions/workflows/ci.yml)
 
-Python client for the [FlashAlpha options analytics API](https://flashalpha.com/?utm_source=github&utm_medium=readme&utm_campaign=repo-flashalpha-python&utm_content=intro). Access a **live options screener** (filter/rank symbols by gamma exposure, VRP, IV, greeks, harvest scores, and custom formulas), real-time gamma exposure (GEX), delta exposure (DEX), vanna exposure (VEX), charm exposure (CHEX), 0DTE analytics, Black-Scholes greeks, implied volatility, volatility surfaces, dealer positioning, Kelly criterion sizing, GEX by strike and the options chain with Greeks as pandas DataFrames, and more, from Python or from the `flashalpha` command line (a GEX CLI: gamma exposure command line for key levels such as the call wall, put wall and gamma flip).
+Python client for the [FlashAlpha options analytics API](https://flashalpha.com/?utm_source=github&utm_medium=readme&utm_campaign=repo-flashalpha-python&utm_content=intro). Access a **live options screener** (filter/rank symbols by gamma exposure, VRP, IV, greeks, harvest scores, and custom formulas), real-time gamma exposure (GEX), delta exposure (DEX), vanna exposure (VEX), charm exposure (CHEX), 0DTE analytics, Black-Scholes greeks, implied volatility, volatility surfaces, dealer positioning, Kelly criterion sizing, GEX by strike and the options chain with Greeks as pandas DataFrames, and more, from Python or from the `flashalpha` command line (a GEX CLI: gamma exposure command line for key levels such as the call wall, put wall and gamma flip; a Black-Scholes Greeks and implied volatility CLI; a max pain command line; and an options flow CLI for unusual options flow).
 
 > 🔑 **[Get a free API key at flashalpha.com →](https://flashalpha.com/?utm_source=github&utm_medium=readme&utm_campaign=repo-flashalpha-python&utm_content=intro)** · 📚 [API documentation](https://flashalpha.com/docs/lab-api-overview?utm_source=github&utm_medium=readme&utm_campaign=repo-flashalpha-python&utm_content=intro) · 💹 [FlashAlpha options analytics API](https://flashalpha.com/?utm_source=github&utm_medium=readme&utm_campaign=repo-flashalpha-python&utm_content=intro)
 
@@ -106,7 +106,7 @@ Get your free API key at [flashalpha.com](https://flashalpha.com/?utm_source=git
 
 ## Command line
 
-The package installs a `flashalpha` command: a gamma exposure (GEX) command line tool that prints the key dealer positioning levels (call wall, put wall, gamma flip, max gamma strikes, highest OI strike, 0DTE magnet) and GEX by strike for one expiry, as text or JSON. Use it as a GEX CLI to look up the call wall and put wall from the shell. It is built on this SDK.
+The package installs a `flashalpha` command: a gamma exposure (GEX) command line tool that prints the key dealer positioning levels (call wall, put wall, gamma flip, max gamma strikes, highest OI strike, 0DTE magnet) and GEX by strike for one expiry, as text or JSON. Use it as a GEX CLI to look up the call wall and put wall from the shell. It also prints Black-Scholes options Greeks, implied volatility and your request quota (Free), max pain (Basic plan) and unusual options flow (Alpha plan). It is built on this SDK.
 
 ```bash
 pip install flashalpha
@@ -156,7 +156,135 @@ As of:            2026-12-11T15:30:00Z
 
 The Free plan has 5 requests a day. A same-day expiry and full-chain GEX (no expiry filter) need Growth, and ETFs such as SPY, and index symbols, need Basic or higher.
 
-The key is read only from `FLASHALPHA_API_KEY`. There is no `--api-key` flag, and the key is never printed. Exit codes: `0` success; `1` API or network error, with one line on stderr (`Authentication failed: check FLASHALPHA_API_KEY` for a 401, the plan the API names and its `try_instead` hint for a 403, the API message for 404 and 429); `2` usage error, missing key (`Set FLASHALPHA_API_KEY (get a free key at https://flashalpha.com)`), or no listed expiration after today for `--expiration next`. Docs: [flashalpha.com/docs](https://flashalpha.com/docs).
+### Black-Scholes Greeks, implied volatility and your quota (Free)
+
+`greeks`, `iv` and `account` take no SYMBOL and run on a Free key, 1 request each. Every command shares the same daily quota (5 requests on Free), so run these examples on their own or on another day from the ones above.
+
+```bash
+flashalpha greeks --spot 100 --strike 105 --dte 30 --sigma 0.25
+flashalpha iv --spot 100 --strike 105 --dte 30 --price 2.5
+flashalpha account
+```
+
+The output below is Sample data: round illustrative numbers, not the computed result for these inputs and not market data. Your key prints values in the same layout.
+
+```text
+$ flashalpha greeks --spot 100 --strike 105 --dte 30 --sigma 0.25
+Theoretical price: 1.5
+
+First order:
+  delta:      0.3
+  gamma:      0.05
+  theta:      -0.04
+  vega:       0.1
+  rho:        0.02
+
+Second order:
+  vanna:      0.6
+  charm:      0.003
+  vomma:      0.2
+  dual_delta: -0.25
+
+Third order:
+  speed:      -0.002
+  zomma:      0.07
+  color:      -0.001
+  ultima:     -1.5
+```
+
+```text
+$ flashalpha iv --spot 100 --strike 105 --dte 30 --price 2.5
+Implied volatility:   0.5
+Implied volatility %: 50.0
+```
+
+```text
+$ flashalpha account
+Plan:        free
+Daily limit: 5
+Usage today: 2
+Remaining:   3
+Resets at:   2026-12-12T00:00:00Z
+```
+
+- `flashalpha greeks --spot S --strike K --dte D --sigma V [--type call|put] [--r R] [--q Q] [--json]` calls `GET /v1/pricing/greeks`: the Black-Scholes-Merton theoretical price, then first order (delta, gamma, theta, vega, rho), second order (vanna, charm, vomma, dual_delta) and third order (speed, zomma, color, ultima) Greeks. `--sigma` is annualised (`0.25` is 25%). Without `--r` and `--q` the API uses its defaults (0.045 and 0.013).
+- `flashalpha iv --spot S --strike K --dte D --price P [--type call|put] [--r R] [--q Q] [--json]` calls `GET /v1/pricing/iv` and prints `implied_volatility` and `implied_volatility_pct`. A price outside the arbitrage-free range exits 1 with `error: the API could not determine IV: the price is outside the arbitrage-free range (422)`.
+- `flashalpha account [--json]` calls `GET /v1/account` and prints `plan`, `daily_limit`, `usage_today`, `remaining` and `resets_at`. It never prints your `email` or `user_id`; `--json` leaves both out too.
+- Every number is checked before any request: spot, strike, sigma and price must be finite and greater than 0, dte 0 or more. A bad one exits 2.
+
+### Max pain (Basic plan)
+
+`flashalpha maxpain SYMBOL [--expiration YYYY-MM-DD] [--json]` calls `GET /v1/maxpain/{symbol}` (1 request) and needs the Basic plan or higher. Max pain is the strike where the total intrinsic value of open options at expiry is lowest.
+
+```text
+$ flashalpha maxpain AAPL
+Symbol:            AAPL
+Underlying price:  250.00
+Max pain strike:   245.00
+Distance:          5.00 (2.00%), spot above max pain
+Expiration:        2026-12-18
+Put/call OI ratio: 1.25
+Pin probability:   60 (0-100 score)
+Dealer alignment:  converging
+Gamma flip:        247.50
+Call wall:         260.00
+Put wall:          240.00
+As of:             2026-12-11T15:30:00Z
+
+Max pain by expiration, 5 of 6, earliest first:
+Expiration    Max pain   DTE      Total OI
+2026-12-18      245.00     7       520,000
+2027-01-15      240.00    35       980,000
+2027-02-19      240.00    70       410,000
+2027-03-19      235.00    98       365,000
+2027-06-17      230.00   188       290,000
+```
+
+> Sample data: synthetic values, not market data.
+
+- It prints `max_pain_strike`, `distance` (absolute, percent, and whether spot is above, below or at max pain), `expiration`, `put_call_oi_ratio`, `pin_probability` (a 0-100 score), `dealer_alignment.alignment` with its `gamma_flip`, `call_wall` and `put_wall`, and up to 5 rows of `max_pain_by_expiration` (present only without `--expiration`).
+- The text output describes the numbers only: it leaves out the API's `signal` field and the `dealer_alignment.description` text. `--json` prints the whole response. This `gamma_flip` carries no `gamma_flip_status`; `flashalpha levels` shows the status.
+
+### Unusual options flow (Alpha plan) and flow summary (Growth plan)
+
+`flashalpha flow SYMBOL [--min-score N] [--structure block|sweep] [--window-minutes N] [--limit N] [--expiry YYYY-MM-DD] [--json]` calls `GET /v1/flow/signals/{symbol}` (1 request) and needs the Alpha plan. It lists scored unusual options flow (blocks and sweeps), highest score first, 10 signals unless `--limit` says otherwise (1-500). The API looks back 240 minutes unless `--window-minutes` (1-10080) says otherwise.
+
+```text
+$ flashalpha flow AAPL --limit 2
+Symbol:  AAPL
+Window:  240 minutes
+Expiry:  all
+Signals: 2, highest score first
+As of:   2026-12-11T16:30:00Z
+
+ts                   expiry        strike right side    size       premium structure aggressor open_close_bias score
+2026-12-11T15:58:12Z 2026-12-18    260.00 C     buy    1,200      $300,000 sweep     at_ask    opening_bias       80
+2026-12-11T15:41:05Z 2027-01-15    240.00 P     sell     500      $200,000 block     at_bid    unknown            60
+```
+
+> Sample data: synthetic values, not market data.
+
+`flashalpha flow SYMBOL --summary [--expiry YYYY-MM-DD] [--json]` calls `GET /v1/flow/summary/{symbol}` (1 request) and needs the Growth plan or higher.
+
+```text
+$ flashalpha flow AAPL --summary
+Symbol:              AAPL
+Expiry:              all
+Flow direction:      amplifying
+Live GEX:            $450,000,000
+Flow GEX pct shift:  0.05 (5.00%)
+Contracts with flow: 640
+Contracts total:     2,100
+As of:               2026-12-11T16:30:00Z
+```
+
+> Sample data: synthetic values, not market data.
+
+- The signal table shows `ts`, `expiry`, `strike`, `right`, `side`, `size`, `premium` (dollars), `structure`, `aggressor` (NBBO at the trade), `open_close_bias` and `score` (0-100). `intent`, `conviction` and `tags` are only in `--json`. An empty window prints `No signals in the window.`
+- The summary prints `flow_direction` (`no_flow`, `neutral`, `amplifying`, `dampening` or `regime_flip`), `live_gex`, `flow_gex_pct_shift` as the API sends it, a fraction, then the same value in percent (`0.05 (5.00%)`; `n/a` when it is null, because settled GEX was zero), `contracts_with_flow` and `contracts_total`.
+- A key on a lower plan exits 1 with one line that names the plan, for example `error: this request needs the Alpha plan or higher (403). Your plan: Free. Plans: https://flashalpha.com`.
+
+The key is read only from `FLASHALPHA_API_KEY`. There is no `--api-key` flag, and the key is never printed. Exit codes: `0` success; `1` API or network error, with one line on stderr (`Authentication failed: check FLASHALPHA_API_KEY` for a 401, the plan for a 403 with the API's `try_instead` hint when it sends one, the IV text above for an `iv` 422, the API message for 404 and 429); `2` usage error (including a number out of range), missing key (`Set FLASHALPHA_API_KEY (get a free key at https://flashalpha.com)`), or no listed expiration after today for `--expiration next`. Docs: [flashalpha.com/docs](https://flashalpha.com/docs).
 
 ## Options data as pandas DataFrames
 

@@ -2819,13 +2819,15 @@ class ScreenerResponse(TypedDict, total=False):
 # Typed models for the ``/v1/flow/*`` surface. Two families:
 #
 #   * **Analytics** (``/v1/flow/{levels,pin-risk,summary,oi,gex,dex,
-#     dealer-risk,live}/{symbol}``) — *simulation-aware* exposure analytics
+#     dealer-risk,live}/{symbol}``): *simulation-aware* exposure analytics
 #     that fold the live intraday trade tape into the settled snapshot, so
 #     gamma flip / walls / GEX reflect *today's* flow, not yesterday's close.
 #     Wire shape is snake_case. Optional ``expiry=YYYY-MM-DD`` slices to one
-#     expiration cycle (OPEX- or 0DTE-only views). Requires the Alpha plan.
+#     expiration cycle (OPEX- or 0DTE-only views). levels, pin-risk, summary,
+#     gex, dex and dealer-risk need the Growth plan or higher; oi and live
+#     need the Alpha plan.
 #
-#   * **Raw flow data** (``/v1/flow/options/*``, ``/v1/flow/stocks/*``) — the
+#   * **Raw flow data** (``/v1/flow/options/*``, ``/v1/flow/stocks/*``): the
 #     underlying trade tape: per-trade prints, blocks, per-minute history
 #     buckets, cumulative net-flow series, and cross-symbol leaderboards /
 #     outliers. These return the raw trade-flow JSON as is, so the wire
@@ -2847,7 +2849,7 @@ class FlowLevelsResponse(TypedDict, total=False):
     Gamma flip, call/put walls and max-pain recomputed against the
     *live* (intraday-flow-adjusted) book rather than the settled
     snapshot. Each level is ``None`` when it can't be located (e.g. no
-    sign change in net gamma across the chain). Requires the Alpha plan.
+    sign change in net gamma across the chain). Requires the Growth plan or higher.
     """
 
     symbol: str
@@ -2897,7 +2899,7 @@ class FlowPinRiskResponse(TypedDict, total=False):
 
     ``live_pin_risk`` is a 0–100 composite of the four ``breakdown``
     components. ``magnet_strike`` is the strike spot is most likely
-    pinned toward into the close. Requires the Alpha plan.
+    pinned toward into the close. Requires the Growth plan or higher.
     """
 
     symbol: str
@@ -2924,15 +2926,15 @@ class FlowSummaryResponse(TypedDict, total=False):
     """At-a-glance flow direction from ``GET /v1/flow/summary/{symbol}``.
 
     Headline read on whether today's tape has shifted the dealer book.
-    Requires the Alpha plan.
+    Requires the Growth plan or higher.
     """
 
     symbol: str
     as_of: str
     underlying_price: Optional[float]
     expiry: Optional[str]
-    # Net classified direction of intraday flow
-    # (e.g. ``"bullish"``, ``"bearish"``, ``"neutral"``).
+    # Direction of the flow-driven GEX shift: ``"no_flow"``, ``"neutral"``,
+    # ``"amplifying"``, ``"dampening"`` or ``"regime_flip"``.
     flow_direction: str
     # Net change in simulated open interest since the open (contracts).
     intraday_oi_delta: int
@@ -2990,7 +2992,7 @@ class FlowGexResponse(TypedDict, total=False):
 
     Same per-strike shape as ``GET /v1/exposure/gex`` (reuses
     ``GexStrikeRow``) but computed against the live flow-adjusted book.
-    Requires the Alpha plan.
+    Requires the Growth plan or higher.
     """
 
     symbol: str
@@ -3020,7 +3022,7 @@ class FlowDexResponse(TypedDict, total=False):
     """Live per-strike DEX from ``GET /v1/flow/dex/{symbol}``.
 
     Same per-strike shape as ``GET /v1/exposure/dex`` (reuses
-    ``DexStrikeRow``) computed against the live book. Requires Alpha.
+    ``DexStrikeRow``) computed against the live book. Requires Growth+.
     """
 
     symbol: str
@@ -3041,7 +3043,7 @@ class FlowDealerRiskResponse(TypedDict, total=False):
 
     Side-by-side of the settled snapshot and the live flow-adjusted
     book, with the dollar adjustment and % shift today's tape produced.
-    Requires the Alpha plan.
+    Requires the Growth plan or higher.
     """
 
     symbol: str

@@ -1,4 +1,4 @@
-"""``flashalpha`` command line: gamma exposure (GEX) and key levels in one command.
+"""``flashalpha`` command line: options analytics from the FlashAlpha API in one command.
 
 Usage::
 
@@ -7,19 +7,34 @@ Usage::
     flashalpha gex AAPL --expiration next          # GEX by strike for the next expiry
     flashalpha gex AAPL --expiration 2027-01-15 --top 5
     flashalpha levels AAPL --json                  # the API response as JSON
+    flashalpha greeks --spot 100 --strike 105 --dte 30 --sigma 0.25   # Black-Scholes Greeks
+    flashalpha iv --spot 100 --strike 105 --dte 30 --price 2.5        # implied volatility
+    flashalpha account                             # plan and today's request quota
+    flashalpha maxpain AAPL                        # max pain (Basic plan)
+    flashalpha flow AAPL                           # unusual options flow signals (Alpha plan)
+    flashalpha flow AAPL --summary                 # flow direction and live GEX (Growth plan)
     flashalpha --version
 
-Both commands run on a Free key for single stocks such as AAPL. ``levels`` uses
-1 request (``GET /v1/exposure/levels/{symbol}``). ``gex --expiration next`` uses
-2 requests (``GET /v1/options/{ticker}`` to find the expiry, then
+Plans: ``levels``, ``gex``, ``greeks``, ``iv`` and ``account`` run on a Free
+key (``levels`` and ``gex`` for single stocks such as AAPL). ``maxpain`` needs
+Basic, ``flow`` needs Alpha and ``flow --summary`` needs Growth.
+
+Requests: ``levels`` (``GET /v1/exposure/levels/{symbol}``), ``greeks``
+(``GET /v1/pricing/greeks``), ``iv`` (``GET /v1/pricing/iv``), ``account``
+(``GET /v1/account``), ``maxpain`` (``GET /v1/maxpain/{symbol}``), ``flow``
+(``GET /v1/flow/signals/{symbol}``) and ``flow --summary``
+(``GET /v1/flow/summary/{symbol}``) use 1 request each. ``gex --expiration next``
+uses 2 requests (``GET /v1/options/{ticker}`` to find the expiry, then
 ``GET /v1/exposure/gex/{symbol}?expiration=``), or 1 with an explicit date.
 
 The API key is read only from the ``FLASHALPHA_API_KEY`` environment variable,
 with surrounding whitespace removed. There is no ``--api-key`` flag, and the key
-is removed from every message before it is printed.
+is removed from every message before it is printed. ``account`` never prints
+the account's ``email`` or ``user_id``, not even with ``--json``.
 
-Exit codes: 0 success, 1 API or network error (401, 403, 404, 429, ...),
-2 usage error, missing key, or no listed expiry after today.
+Exit codes: 0 success, 1 API or network error (401, 403, 404, 422, 429, ...),
+2 usage error (including a number out of range, before any request), missing
+key, or no listed expiry after today.
 
 Docs: https://flashalpha.com/docs
 """
@@ -28,6 +43,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import math
 import os
 import re
 import sys
@@ -46,7 +62,19 @@ from .exceptions import (
     TierRestrictedError,
 )
 
-__all__ = ["main", "next_expiration", "next_expiry", "format_gex", "format_levels"]
+__all__ = [
+    "main",
+    "next_expiration",
+    "next_expiry",
+    "format_gex",
+    "format_levels",
+    "format_greeks",
+    "format_iv",
+    "format_account",
+    "format_max_pain",
+    "format_flow_signals",
+    "format_flow_summary",
+]
 
 ENV_KEY = "FLASHALPHA_API_KEY"
 SIGNUP_URL = "https://flashalpha.com"
@@ -62,6 +90,17 @@ NEXT = "next"
 
 MISSING_KEY_TEXT = f"Set {ENV_KEY} (get a free key at {SIGNUP_URL})"
 AUTH_FAILED_TEXT = f"Authentication failed: check {ENV_KEY}"
+IV_422_TEXT = "error: the API could not determine IV: the price is outside the arbitrage-free range (422)"
+NO_SIGNALS_TEXT = "No signals in the window."
+
+COMMANDS = ("account", "flow", "gex", "greeks", "iv", "levels", "maxpain")
+
+# Rows of ``max_pain_by_expiration`` that ``maxpain`` prints, and the signals ``flow`` asks for.
+MAX_PAIN_ROWS = 5
+FLOW_LIMIT = 10
+
+# Account fields that identify a person: never printed, not even with --json.
+_PRIVATE_ACCOUNT_FIELDS = frozenset({"email", "user_id"})
 
 # (field, label) in the order ``levels`` prints them after the header.
 _LEVEL_FIELDS = (
@@ -299,6 +338,269 @@ def format_levels(resp: dict) -> str:
     return "\n".join(_lines(pairs))
 
 
+def _raw(value: Any) -> str:
+    """A number or text as the API sent it, on one line; ``n/a`` for null."""
+    if value is None:
+        return NULL_TEXT
+    if isinstance(value, bool):
+        return "true" if value else "false"
+    if _is_number(value):
+        return str(value)
+    return _one_line(value, 80)
+
+
+def _count(value: Any) -> str:
+    """A whole number with thousands separators (``1,842``); other values as sent, ``n/a`` for null."""
+    if isinstance(value, int) and not isinstance(value, bool):
+        return f"{value:,}"
+    if isinstance(value, float) and math.isfinite(value) and value.is_integer():
+        return f"{int(value):,}"
+    return _raw(value)
+
+
+def _section(resp: dict, field: str) -> dict:
+    value = resp.get(field)
+    return value if isinstance(value, dict) else {}
+
+
+# (field, title, Greeks) in the order ``greeks`` prints them.
+_GREEK_SECTIONS = (
+    ("first_order", "First order", ("delta", "gamma", "theta", "vega", "rho")),
+    ("second_order", "Second order", ("vanna", "charm", "vomma", "dual_delta")),
+    ("third_order", "Third order", ("speed", "zomma", "color", "ultima")),
+)
+
+
+def format_greeks(resp: dict) -> str:
+    """Text report of a ``GET /v1/pricing/greeks`` response (Black-Scholes-Merton).
+
+    Shows ``theoretical_price``, then ``first_order`` (delta, gamma, theta,
+    vega, rho), ``second_order`` (vanna, charm, vomma, dual_delta) and
+    ``third_order`` (speed, zomma, color, ultima). Values print as the API sent
+    them; a missing or null value prints as ``n/a``. Theta, charm and color are
+    per day; vega is per 1 percentage point of volatility.
+    """
+    width = max(len(name) for _, _, names in _GREEK_SECTIONS for name in names) + 2
+    lines = [f"Theoretical price: {_raw(resp.get('theoretical_price'))}"]
+    for field, title, names in _GREEK_SECTIONS:
+        section = _section(resp, field)
+        lines.append("")
+        lines.append(f"{title}:")
+        lines.extend(f"  {(name + ':'):<{width}}{_raw(section.get(name))}" for name in names)
+    return "\n".join(lines)
+
+
+def format_iv(resp: dict) -> str:
+    """Text report of a ``GET /v1/pricing/iv`` response.
+
+    Shows ``implied_volatility`` (annualised, ``0.18`` is 18%) and
+    ``implied_volatility_pct`` (the same value in percent). Null prints as ``n/a``.
+    """
+    return "\n".join(_lines([
+        ("Implied volatility", _raw(resp.get("implied_volatility"))),
+        ("Implied volatility %", _raw(resp.get("implied_volatility_pct"))),
+    ]))
+
+
+def _public_account(value: Any) -> Any:
+    """``value`` without the ``email`` and ``user_id`` fields, at any depth."""
+    if isinstance(value, dict):
+        return {k: _public_account(v) for k, v in value.items() if k not in _PRIVATE_ACCOUNT_FIELDS}
+    if isinstance(value, list):
+        return [_public_account(v) for v in value]
+    return value
+
+
+_ACCOUNT_FIELDS = (
+    ("plan", "Plan"),
+    ("daily_limit", "Daily limit"),
+    ("usage_today", "Usage today"),
+    ("remaining", "Remaining"),
+    ("resets_at", "Resets at"),
+)
+
+
+def format_account(resp: dict) -> str:
+    """Text report of a ``GET /v1/account`` response.
+
+    Shows ``plan``, ``daily_limit``, ``usage_today``, ``remaining`` and
+    ``resets_at`` (when the daily quota resets, midnight UTC). It never shows
+    ``email`` or ``user_id``. Null prints as ``n/a``.
+    """
+    return "\n".join(_lines([(label, _raw(resp.get(field))) for field, label in _ACCOUNT_FIELDS]))
+
+
+def _distance(distance: dict) -> str:
+    """``<absolute> (<percent>%), spot <direction> max pain`` from a max pain ``distance`` object.
+
+    Sample data: ``5.00 (2.00%), spot above max pain``.
+    """
+    if not distance:
+        return NULL_TEXT
+    text = f"{_num(distance.get('absolute'))} ({_num(distance.get('percent'))}%)"
+    direction = distance.get("direction")
+    if direction in ("above", "below", "at"):
+        text += f", spot {direction} max pain"
+    elif direction is not None:
+        text += f", direction: {_raw(direction)}"
+    return text
+
+
+def _expiry_key(row: dict) -> tuple[int, str]:
+    value = row.get("expiration")
+    return (0, value) if isinstance(value, str) else (1, "")
+
+
+def format_max_pain(resp: dict, rows: int = MAX_PAIN_ROWS) -> str:
+    """Text report of a ``GET /v1/maxpain/{symbol}`` response.
+
+    Shows the symbol, ``underlying_price``, ``max_pain_strike`` (the strike
+    where the total intrinsic value of open options is lowest), ``distance``
+    (absolute, percent, and whether spot is above, below or at max pain),
+    ``expiration``, ``put_call_oi_ratio``, ``pin_probability`` (a 0-100 score),
+    ``dealer_alignment.alignment`` with its ``gamma_flip``, ``call_wall`` and
+    ``put_wall``, and ``as_of``. Then up to ``rows`` (default 5) rows of
+    ``max_pain_by_expiration``, earliest expiration first, when the response
+    has them (only without an expiration filter).
+
+    The API's ``signal`` field and ``dealer_alignment.description`` are not
+    printed: they read as a market view, and this tool describes numbers only.
+    Use ``--json`` for the whole response.
+    """
+    alignment = _section(resp, "dealer_alignment")
+    pin = resp.get("pin_probability")
+    pairs = [
+        ("Symbol", _raw(resp.get("symbol"))),
+        ("Underlying price", _num(resp.get("underlying_price"))),
+        ("Max pain strike", _num(resp.get("max_pain_strike"))),
+        ("Distance", _distance(_section(resp, "distance"))),
+        ("Expiration", _raw(resp.get("expiration"))),
+        ("Put/call OI ratio", _num(resp.get("put_call_oi_ratio"))),
+        ("Pin probability", f"{_raw(pin)} (0-100 score)" if _is_number(pin) else _raw(pin)),
+        ("Dealer alignment", _raw(alignment.get("alignment"))),
+        ("Gamma flip", _num(alignment.get("gamma_flip"))),
+        ("Call wall", _num(alignment.get("call_wall"))),
+        ("Put wall", _num(alignment.get("put_wall"))),
+        ("As of", _raw(resp.get("as_of"))),
+    ]
+    lines = _lines(pairs)
+
+    listed = resp.get("max_pain_by_expiration")
+    expiries = [r for r in listed if isinstance(r, dict)] if isinstance(listed, list) else []
+    chosen = sorted(expiries, key=_expiry_key)[: max(int(rows), 0)]
+    if chosen:
+        lines.append("")
+        lines.append(f"Max pain by expiration, {len(chosen)} of {len(expiries)}, earliest first:")
+        lines.append(f"{'Expiration':<12}{'Max pain':>10}{'DTE':>6}{'Total OI':>14}")
+        for row in chosen:
+            lines.append(
+                f"{_raw(row.get('expiration')):<12}{_num(row.get('max_pain_strike')):>10}"
+                f"{_raw(row.get('dte')):>6}{_count(row.get('total_oi')):>14}"
+            )
+    return "\n".join(lines)
+
+
+# (field, width, align) of the ``flow`` table, in order. Headers are the API field names.
+_SIGNAL_COLUMNS = (
+    ("ts", 20, "<"),
+    ("expiry", 10, "<"),
+    ("strike", 9, ">"),
+    ("right", 5, "<"),
+    ("side", 4, "<"),
+    ("size", 7, ">"),
+    ("premium", 13, ">"),
+    ("structure", 9, "<"),
+    ("aggressor", 9, "<"),
+    ("open_close_bias", 15, "<"),
+    ("score", 5, ">"),
+)
+
+
+def _signal_cell(field: str, value: Any) -> str:
+    if field == "strike":
+        return _num(value)
+    if field == "size":
+        return _count(value)
+    if field == "premium":
+        return _usd(value)
+    return _raw(value)
+
+
+def format_flow_signals(resp: dict) -> str:
+    """Text report of a ``GET /v1/flow/signals/{symbol}`` response (unusual options flow).
+
+    Shows the symbol, the look-back window, the expiry filter (``all`` when
+    none), the number of signals and ``as_of``, then one row per signal in the
+    API's order (highest score first) with ``ts``, ``expiry``, ``strike``,
+    ``right``, ``side``, ``size``, ``premium`` (dollars), ``structure``
+    (block or sweep), ``aggressor`` (NBBO at the trade), ``open_close_bias``
+    and ``score`` (0-100). ``intent``, ``conviction`` and ``tags`` are not in
+    the table; ``--json`` has them. An empty list prints
+    ``No signals in the window.``
+    """
+    signals = resp.get("signals")
+    listed = isinstance(signals, list)
+    rows = [s for s in signals if isinstance(s, dict)] if listed else []
+    window = resp.get("window_minutes")
+    expiry = resp.get("expiry")
+    if not listed:
+        count = NULL_TEXT
+    elif rows:
+        count = f"{len(rows)}, highest score first"
+    else:
+        count = str(len(signals))
+    pairs = [
+        ("Symbol", _raw(resp.get("symbol"))),
+        ("Window", f"{_raw(window)} minutes" if _is_number(window) else _raw(window)),
+        ("Expiry", "all" if expiry is None else _raw(expiry)),
+        ("Signals", count),
+        ("As of", _raw(resp.get("as_of"))),
+    ]
+    lines = _lines(pairs)
+    lines.append("")
+    if not listed:
+        lines.append("The response has no signals list; use --json to see it.")
+        return "\n".join(lines)
+    if not signals:
+        lines.append(NO_SIGNALS_TEXT)
+        return "\n".join(lines)
+    if not rows:
+        lines.append("The signals list has no signal objects; use --json to see it.")
+        return "\n".join(lines)
+    lines.append(" ".join(f"{field:{align}{width}}" for field, width, align in _SIGNAL_COLUMNS).rstrip())
+    for row in rows:
+        cells = (f"{_signal_cell(f, row.get(f)):{align}{width}}" for f, width, align in _SIGNAL_COLUMNS)
+        lines.append(" ".join(cells).rstrip())
+    return "\n".join(lines)
+
+
+def format_flow_summary(resp: dict) -> str:
+    """Text report of a ``GET /v1/flow/summary/{symbol}`` response.
+
+    Shows the symbol, the expiry filter (``all`` when none), ``flow_direction``
+    (``no_flow``, ``neutral``, ``amplifying``, ``dampening`` or
+    ``regime_flip``), ``live_gex`` in dollars, ``flow_gex_pct_shift`` as the
+    API sent it, a fraction, followed by the same value in percent
+    (``0.05 (5.00%)``; ``n/a`` when null: settled GEX was zero),
+    ``contracts_with_flow``, ``contracts_total`` and ``as_of``.
+    """
+    expiry = resp.get("expiry")
+    shift = resp.get("flow_gex_pct_shift")
+    shift_text = _raw(shift)
+    if _is_number(shift) and math.isfinite(shift):
+        shift_text += f" ({shift * 100:.2f}%)"
+    return "\n".join(_lines([
+        ("Symbol", _raw(resp.get("symbol"))),
+        ("Expiry", "all" if expiry is None else _raw(expiry)),
+        ("Flow direction", _raw(resp.get("flow_direction"))),
+        ("Live GEX", _usd(resp.get("live_gex"))),
+        ("Flow GEX pct shift", shift_text),
+        ("Contracts with flow", _count(resp.get("contracts_with_flow"))),
+        ("Contracts total", _count(resp.get("contracts_total"))),
+        ("As of", _raw(resp.get("as_of"))),
+    ]))
+
+
 # ── command line ────────────────────────────────────────────────────
 
 
@@ -327,6 +629,62 @@ def _top_arg(text: str) -> int:
     return value
 
 
+# The type functions below never echo the rejected text: a key pasted by mistake must not be printed.
+
+
+def _finite_arg(text: str) -> float:
+    try:
+        value = float(text)
+    except ValueError:
+        raise argparse.ArgumentTypeError("expected a number") from None
+    if not math.isfinite(value):
+        raise argparse.ArgumentTypeError("expected a finite number")
+    return value
+
+
+def _positive_arg(text: str) -> float:
+    value = _finite_arg(text)
+    if value <= 0:
+        raise argparse.ArgumentTypeError("must be greater than 0")
+    return value
+
+
+def _non_negative_arg(text: str) -> float:
+    value = _finite_arg(text)
+    if value < 0:
+        raise argparse.ArgumentTypeError("must be 0 or more")
+    return value
+
+
+def _whole_arg(low: int, high: int):
+    def parse(text: str) -> int:
+        try:
+            value = int(text)
+        except ValueError:
+            raise argparse.ArgumentTypeError(f"expected a whole number from {low} to {high}") from None
+        if not low <= value <= high:
+            raise argparse.ArgumentTypeError(f"must be from {low} to {high}")
+        return value
+
+    return parse
+
+
+def _words_arg(*words: str):
+    def parse(text: str) -> str:
+        value = text.strip().lower()
+        if value not in words:
+            raise argparse.ArgumentTypeError(f"expected {' or '.join(words)}")
+        return value
+
+    return parse
+
+
+def _date_arg(text: str) -> str:
+    if _parse_date(text) is None:
+        raise argparse.ArgumentTypeError("expected YYYY-MM-DD")
+    return text
+
+
 class _Parser(argparse.ArgumentParser):
     """An argument parser whose errors never repeat the rejected values.
 
@@ -339,9 +697,9 @@ class _Parser(argparse.ArgumentParser):
         if message.startswith("unrecognized arguments"):
             message = f"unrecognized arguments (there is no --api-key flag; the key is read from {ENV_KEY})"
         elif "invalid choice" in message:
-            message = "invalid command (choose from gex, levels)"
+            message = f"invalid command (choose from {', '.join(COMMANDS)})"
         elif message.startswith("ambiguous option"):
-            message = "ambiguous option (use --expiration, --top or --json in full)"
+            message = "ambiguous option (write the option name in full, e.g. --expiration, --strike, --json)"
         elif "ignored explicit argument" in message:
             # ``--json=VALUE`` or ``--version=VALUE``: argparse would quote VALUE.
             message = f"{message.split(':', 1)[0]}: takes no value"
@@ -354,8 +712,11 @@ def _parser() -> argparse.ArgumentParser:
     parser = _Parser(
         prog="flashalpha",
         description=(
-            "Options gamma exposure (GEX) and key levels (call wall, put wall, gamma flip) "
-            f"from the FlashAlpha API. Set {ENV_KEY} to your API key (free key at {SIGNUP_URL})."
+            "Options analytics from the FlashAlpha API: gamma exposure (GEX) and key levels "
+            "(call wall, put wall, gamma flip), Black-Scholes Greeks, implied volatility and "
+            "your account quota on a Free key; max pain on the Basic plan; the unusual options "
+            "flow feed on the Alpha plan (flow --summary on Growth). "
+            f"Set {ENV_KEY} to your API key (free key at {SIGNUP_URL})."
         ),
         epilog=f"Docs: {DOCS_URL}",
     )
@@ -364,11 +725,11 @@ def _parser() -> argparse.ArgumentParser:
 
     gex = sub.add_parser(
         "gex",
-        help="gamma exposure by strike for one expiration",
+        help="gamma exposure by strike for one expiration (Free)",
         description=(
             "Gamma exposure (GEX) by strike for one expiration. --expiration next uses the "
             "first listed expiry after today's New York date: 2 requests. A date uses 1 request. "
-            "A same-day expiry and full-chain GEX need Growth."
+            "Free for single stocks such as AAPL. A same-day expiry and full-chain GEX need Growth."
         ),
     )
     gex.add_argument("symbol", help="underlying symbol, e.g. AAPL")
@@ -382,14 +743,104 @@ def _parser() -> argparse.ArgumentParser:
 
     levels = sub.add_parser(
         "levels",
-        help="call wall, put wall, gamma flip and other key levels",
+        help="call wall, put wall, gamma flip and other key levels (Free)",
         description=(
             "Key levels from options exposure: call and put walls, gamma flip with its status, "
-            "max gamma strikes, highest OI strike, 0DTE magnet. 1 request."
+            "max gamma strikes, highest OI strike, 0DTE magnet. 1 request. Free for single "
+            "stocks such as AAPL; ETFs and indexes need Basic."
         ),
     )
     levels.add_argument("symbol", help="underlying symbol, e.g. AAPL")
     levels.add_argument("--json", action="store_true", help="print the raw API response as JSON")
+
+    def contract(cmd: argparse.ArgumentParser, last: str, metavar: str, last_help: str) -> None:
+        cmd.add_argument("--spot", type=_positive_arg, required=True, metavar="S",
+                         help="underlying spot price (> 0)")
+        cmd.add_argument("--strike", type=_positive_arg, required=True, metavar="K",
+                         help="strike price (> 0)")
+        cmd.add_argument("--dte", type=_non_negative_arg, required=True, metavar="D",
+                         help="days to expiration (0 or more)")
+        cmd.add_argument(f"--{last}", type=_positive_arg, required=True, metavar=metavar,
+                         help=last_help)
+        cmd.add_argument("--type", type=_words_arg("call", "put"), default="call", metavar="call|put",
+                         help="option type (default call)")
+        cmd.add_argument("--r", type=_finite_arg, default=None, metavar="R",
+                         help="risk-free rate, annualised (API default 0.045)")
+        cmd.add_argument("--q", type=_finite_arg, default=None, metavar="Q",
+                         help="dividend yield, annualised (API default 0.013)")
+        cmd.add_argument("--json", action="store_true", help="print the raw API response as JSON")
+
+    greeks = sub.add_parser(
+        "greeks",
+        help="Black-Scholes Greeks of one option (Free)",
+        description=(
+            "Black-Scholes-Merton theoretical price and Greeks (first, second and third order) "
+            "for the inputs you give. No market data, no SYMBOL. 1 request. Free."
+        ),
+    )
+    contract(greeks, "sigma", "V", "implied volatility, annualised (> 0, 0.25 is 25%%)")
+
+    iv = sub.add_parser(
+        "iv",
+        help="implied volatility from an option price (Free)",
+        description=(
+            "Implied volatility solved from an option price and the inputs you give. No SYMBOL. "
+            "1 request. Free. Exits 1 when the price is outside the arbitrage-free range (422)."
+        ),
+    )
+    contract(iv, "price", "P", "option price, e.g. the mid (> 0)")
+
+    account = sub.add_parser(
+        "account",
+        help="your plan and today's request quota (Free)",
+        description=(
+            "Your plan, daily request limit, requests used today, requests remaining and when "
+            "the quota resets. Never prints email or user_id. No SYMBOL. 1 request. Free."
+        ),
+    )
+    account.add_argument("--json", action="store_true",
+                         help="print the API response as JSON, without email and user_id")
+
+    maxpain = sub.add_parser(
+        "maxpain",
+        help="max pain, pin probability and dealer alignment (Basic plan)",
+        description=(
+            "Max pain strike, distance from spot, put/call OI ratio, pin probability, dealer "
+            "alignment with gamma flip and walls, and max pain by expiration. 1 request. "
+            "Needs the Basic plan or higher."
+        ),
+    )
+    maxpain.add_argument("symbol", help="underlying symbol, e.g. AAPL")
+    maxpain.add_argument("--expiration", "--expiry", dest="expiration", type=_date_arg, default=None,
+                         metavar="YYYY-MM-DD", help="one expiration (default: the full chain)")
+    maxpain.add_argument("--json", action="store_true", help="print the raw API response as JSON")
+
+    flow = sub.add_parser(
+        "flow",
+        help="unusual options flow signals (Alpha plan; --summary Growth)",
+        description=(
+            "Scored unusual options flow (blocks and sweeps) for one underlying, highest score "
+            "first: GET /v1/flow/signals/{symbol}, needs the Alpha plan. --summary prints flow "
+            "direction and live GEX instead: GET /v1/flow/summary/{symbol}, needs the Growth "
+            "plan. 1 request."
+        ),
+    )
+    flow.add_argument("symbol", help="underlying symbol, e.g. AAPL")
+    flow.add_argument("--summary", action="store_true",
+                      help="flow direction, live GEX and its shift (Growth plan)")
+    flow.add_argument("--min-score", type=_whole_arg(0, 100), default=None, metavar="N",
+                      help="drop signals scored below N (0-100)")
+    flow.add_argument("--structure", type=_words_arg("block", "sweep"), default=None,
+                      metavar="block|sweep", help="only blocks or only sweeps")
+    flow.add_argument("--window-minutes", type=_whole_arg(1, 10080), default=None, metavar="N",
+                      help="look-back window in minutes (1-10080, API default 240)")
+    flow.add_argument("--limit", type=_whole_arg(1, 500), default=None, metavar="N",
+                      help=f"signals to list (1-500, default {FLOW_LIMIT})")
+    flow.add_argument("--expiry", "--expiration", dest="expiry", type=_date_arg, default=None,
+                      metavar="YYYY-MM-DD", help="one expiration (default: all)")
+    flow.add_argument("--json", action="store_true",
+                      help="print the raw API response as JSON (the signals feed adds intent, "
+                           "conviction and tags)")
     return parser
 
 
@@ -451,8 +902,9 @@ def _try_instead(exc: TierRestrictedError) -> str | None:
     return hint if hint and hint.startswith("/v1/") else None
 
 
-def _tier_message(exc: TierRestrictedError) -> str:
-    plan = _plain(exc.required_plan, 40)
+def _tier_message(exc: TierRestrictedError, plan: str | None = None) -> str:
+    """One line for a 403: the plan the API names, else ``plan`` (the command's own plan)."""
+    plan = _plain(exc.required_plan, 40) or plan
     current = _plain(exc.current_plan, 40)
     text = f"error: this request needs the {plan} plan or higher (403)." if plan else (
         "error: this request needs a higher plan (403)."
@@ -465,8 +917,63 @@ def _tier_message(exc: TierRestrictedError) -> str:
     return f"{text} Plans: {SIGNUP_URL}"
 
 
+def _command_plan(args: argparse.Namespace) -> str | None:
+    """The plan a command needs, for a 403 whose body names none."""
+    if args.command == "maxpain":
+        return "Basic"
+    if args.command == "flow":
+        return "Growth" if args.summary else "Alpha"
+    return None
+
+
+def _emit(resp: Any, args: argparse.Namespace, formatter: Any, out: TextIO, err: TextIO, key: str) -> int:
+    """Print a response as text, or as redacted JSON with ``--json``."""
+    if _unexpected(resp, err):
+        return EXIT_ERROR
+    # Redact before formatting: the formatters shorten long values, and a key cut in
+    # two by that would no longer match when the printed text is redacted.
+    resp = _redact_json(resp, key)
+    if args.json:
+        print(_json_text(resp, key), file=out)
+    else:
+        _print(out, formatter(resp), key)
+    return EXIT_OK
+
+
+def _run_contract(args: argparse.Namespace, client: FlashAlpha, out: TextIO, err: TextIO, key: str) -> int:
+    """``greeks``, ``iv`` and ``account``: commands without a SYMBOL."""
+    if args.command == "account":
+        resp = client.account()
+        if isinstance(resp, dict):
+            resp = _public_account(resp)
+        return _emit(resp, args, format_account, out, err, key)
+    common = {"spot": args.spot, "strike": args.strike, "dte": args.dte, "type": args.type,
+              "r": args.r, "q": args.q}
+    if args.command == "greeks":
+        return _emit(client.greeks(sigma=args.sigma, **common), args, format_greeks, out, err, key)
+    return _emit(client.iv(price=args.price, **common), args, format_iv, out, err, key)
+
+
 def _run(args: argparse.Namespace, client: FlashAlpha, out: TextIO, err: TextIO, key: str = "") -> int:
+    if args.command in ("greeks", "iv", "account"):
+        return _run_contract(args, client, out, err, key)
     symbol = args.symbol.strip().upper()
+    if args.command == "maxpain":
+        resp = client.max_pain(symbol, expiration=args.expiration)
+        return _emit(resp, args, format_max_pain, out, err, key)
+    if args.command == "flow":
+        if args.summary:
+            resp = client.flow_summary(symbol, expiry=args.expiry)
+            return _emit(resp, args, format_flow_summary, out, err, key)
+        resp = client.flow_signals(
+            symbol,
+            min_score=args.min_score,
+            structure=args.structure,
+            window_minutes=args.window_minutes,
+            limit=FLOW_LIMIT if args.limit is None else args.limit,
+            expiry=args.expiry,
+        )
+        return _emit(resp, args, format_flow_signals, out, err, key)
     if args.command == "levels":
         resp = client.exposure_levels(symbol)
         if _unexpected(resp, err):
@@ -505,9 +1012,13 @@ def _run(args: argparse.Namespace, client: FlashAlpha, out: TextIO, err: TextIO,
 def main(argv: list[str] | None = None) -> int:
     """Run the ``flashalpha`` command line and return its exit code.
 
-    ``argv`` defaults to ``sys.argv[1:]``. Exit codes: 0 success, 1 API or
-    network error, 2 usage error, missing ``FLASHALPHA_API_KEY``, or no listed
-    expiration after today for ``gex --expiration next``.
+    ``argv`` defaults to ``sys.argv[1:]``. Commands: ``levels``, ``gex``,
+    ``greeks``, ``iv``, ``account`` (Free), ``maxpain`` (Basic), ``flow``
+    (Alpha; ``flow --summary`` Growth). Exit codes: 0 success, 1 API or
+    network error (a 403 names the plan the command needs), 2 usage error
+    (including a number out of range, before any request), missing
+    ``FLASHALPHA_API_KEY``, or no listed expiration after today for
+    ``gex --expiration next``.
     """
     out, err = sys.stdout, sys.stderr
     parser = _parser()
@@ -518,8 +1029,14 @@ def main(argv: list[str] | None = None) -> int:
     if not args.command:
         parser.print_help(err)
         return EXIT_USAGE
-    if not args.symbol.strip():
+    symbol = getattr(args, "symbol", None)
+    if symbol is not None and not symbol.strip():
         print("error: SYMBOL must not be empty", file=err)
+        return EXIT_USAGE
+    if args.command == "flow" and args.summary and any(
+        getattr(args, name) is not None for name in ("min_score", "structure", "window_minutes", "limit")
+    ):
+        print("error: flow --summary takes only --expiry and --json", file=err)
         return EXIT_USAGE
 
     raw_key = os.environ.get(ENV_KEY, "")
@@ -538,17 +1055,21 @@ def main(argv: list[str] | None = None) -> int:
     except AuthenticationError:
         print(AUTH_FAILED_TEXT, file=err)
     except TierRestrictedError as exc:
-        _print(err, _tier_message(exc), key)
+        _print(err, _tier_message(exc, _command_plan(args)), key)
     except (NotFoundError, RateLimitError) as exc:
         _print(err, f"error: {_one_line(_redact(exc, key))} ({exc.status_code})", key)
     except FlashAlphaError as exc:
+        if args.command == "iv" and exc.status_code == 422:
+            _print(err, IV_422_TEXT, key)
+            return EXIT_ERROR
         status = f" (HTTP {exc.status_code})" if exc.status_code else ""
         _print(err, f"error: FlashAlpha API error{status}: {_one_line(_redact(exc, key))}", key)
     except ZoneInfoNotFoundError:
         print(f"error: no time zone data for {MARKET_TZ}; run: pip install tzdata", file=err)
     except requests.RequestException as exc:
-        # Messages of some requests errors repeat header values; redact the key.
-        detail = _redact(exc, raw_key) if raw_key else str(exc)
+        # Messages of some requests errors repeat header values; redact the key (the
+        # stripped one sent in the header, and the raw one) before the line is cut short.
+        detail = _redact(_redact(exc, raw_key), key)
         _print(err, f"error: could not reach the FlashAlpha API: {type(exc).__name__}: {_one_line(detail)}", key)
     except KeyboardInterrupt:
         return 130

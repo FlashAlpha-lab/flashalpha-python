@@ -1,5 +1,27 @@
 # Changelog
 
+## 1.8.0 - 2026-12-31
+
+### Added
+- Five new `flashalpha` command line subcommands. Each one wraps an existing client method, has `--json` (the response with the key redacted), and uses 1 request:
+  - `flashalpha greeks --spot S --strike K --dte D --sigma V [--type call|put] [--r R] [--q Q]`: Black-Scholes-Merton theoretical price and first, second and third order Greeks from `GET /v1/pricing/greeks` (`client.greeks()`). Free. No SYMBOL.
+  - `flashalpha iv --spot S --strike K --dte D --price P [--type call|put] [--r R] [--q Q]`: `implied_volatility` and `implied_volatility_pct` from `GET /v1/pricing/iv` (`client.iv()`). Free. No SYMBOL. A 422 exits 1 with `error: the API could not determine IV: the price is outside the arbitrage-free range (422)`.
+  - `flashalpha account`: plan, daily limit, usage today, remaining requests and reset time from `GET /v1/account` (`client.account()`). Free. No SYMBOL. It never prints `email` or `user_id`, and `--json` drops both keys.
+  - `flashalpha maxpain SYMBOL [--expiration YYYY-MM-DD]`: max pain strike, distance from spot, put/call OI ratio, pin probability, dealer alignment with gamma flip and walls, and up to 5 rows of max pain by expiration, from `GET /v1/maxpain/{symbol}` (`client.max_pain()`). Basic plan. The text output does not print the API's `signal` field or `dealer_alignment.description`; `--json` passes the whole response through.
+  - `flashalpha flow SYMBOL [--min-score N] [--structure block|sweep] [--window-minutes N] [--limit N] [--expiry YYYY-MM-DD]`: the scored unusual options flow feed from `GET /v1/flow/signals/{symbol}` (`client.flow_signals()`), 10 signals by default, as a table of ts, expiry, strike, right, side, size, premium, structure, aggressor, open_close_bias and score. Alpha plan. `intent`, `conviction` and `tags` appear only in `--json`. An empty window prints `No signals in the window.`
+  - `flashalpha flow SYMBOL --summary [--expiry YYYY-MM-DD]`: flow direction, live GEX, `flow_gex_pct_shift` (the API's fraction, then the same value in percent; `n/a` when null), contracts with flow and contracts total from `GET /v1/flow/summary/{symbol}` (`client.flow_summary()`). Growth plan.
+- Numeric arguments are checked before any request (finite; spot, strike, sigma and price greater than 0; dte 0 or more; flow limits in the API's ranges). A bad value exits 2 without echoing it.
+- A 403 names the plan: the one the API sends, or else the command's own plan (Basic for `maxpain`, Alpha for `flow`, Growth for `flow --summary`).
+- `flashalpha.cli` formatters: `format_greeks`, `format_iv`, `format_account`, `format_max_pain`, `format_flow_signals`, `format_flow_summary`.
+- The parser description and every command's `--help` name the plan the command needs.
+- Keywords: "black scholes greeks cli", "implied volatility cli", "max pain", "max pain command line", "options flow cli", "unusual options flow".
+
+### Changed
+- `main()` is restructured so `greeks`, `iv` and `account` need no SYMBOL. `levels` and `gex` keep their arguments, output and exit codes.
+
+### Fixed
+- Docstrings of `flow_levels`, `flow_pin_risk`, `flow_summary`, `flow_gex`, `flow_dex` and `flow_dealer_risk`: they need Growth or higher, not Alpha. The matching response types (`FlowLevelsResponse`, `FlowPinRiskResponse`, `FlowSummaryResponse`, `FlowGexResponse`, `FlowDexResponse`, `FlowDealerRiskResponse`) say the same now, and `FlowSummaryResponse.flow_direction` lists the API's values (`no_flow`, `neutral`, `amplifying`, `dampening`, `regime_flip`).
+
 ## 1.7.0 - 2026-12-31
 
 ### Added
