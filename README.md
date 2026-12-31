@@ -5,7 +5,7 @@
 [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](https://opensource.org/licenses/MIT)
 [![CI](https://github.com/FlashAlpha-lab/flashalpha-python/actions/workflows/ci.yml/badge.svg)](https://github.com/FlashAlpha-lab/flashalpha-python/actions/workflows/ci.yml)
 
-Python client for the [FlashAlpha options analytics API](https://flashalpha.com/?utm_source=github&utm_medium=readme&utm_campaign=repo-flashalpha-python&utm_content=intro). Access a **live options screener** (filter/rank symbols by gamma exposure, VRP, IV, greeks, harvest scores, and custom formulas), real-time gamma exposure (GEX), delta exposure (DEX), vanna exposure (VEX), charm exposure (CHEX), 0DTE analytics, Black-Scholes greeks, implied volatility, volatility surfaces, dealer positioning, Kelly criterion sizing, GEX by strike and the options chain with Greeks as pandas DataFrames, and more, from Python or from the `flashalpha` command line (a GEX CLI: gamma exposure command line for key levels such as the call wall, put wall and gamma flip; a Black-Scholes Greeks and implied volatility CLI; a max pain command line; and an options flow CLI for unusual options flow).
+Python client for the [FlashAlpha options analytics API](https://flashalpha.com/?utm_source=github&utm_medium=readme&utm_campaign=repo-flashalpha-python&utm_content=intro). Access a **live options screener** (filter/rank symbols by gamma exposure, VRP, IV, greeks, harvest scores, and custom formulas), real-time gamma exposure (GEX), delta exposure (DEX), vanna exposure (VEX), charm exposure (CHEX), 0DTE analytics, Black-Scholes greeks, implied volatility, volatility surfaces, dealer positioning, Kelly criterion sizing, GEX by strike and the options chain with Greeks as pandas DataFrames, and more, from Python or from the `flashalpha` command line (a GEX CLI: gamma exposure command line for key levels such as the call wall, put wall and gamma flip; a Black-Scholes Greeks and implied volatility CLI; a max pain command line; and an options flow CLI for unusual options flow). For LLM tools, `flashalpha.ai` gives OpenAI function calling and Anthropic tool use schemas for GEX, key levels, options Greeks and implied volatility, with a runner that keeps your API key out of every prompt.
 
 > 🔑 **[Get a free API key at flashalpha.com →](https://flashalpha.com/?utm_source=github&utm_medium=readme&utm_campaign=repo-flashalpha-python&utm_content=intro)** · 📚 [API documentation](https://flashalpha.com/docs/lab-api-overview?utm_source=github&utm_medium=readme&utm_campaign=repo-flashalpha-python&utm_content=intro) · 💹 [FlashAlpha options analytics API](https://flashalpha.com/?utm_source=github&utm_medium=readme&utm_campaign=repo-flashalpha-python&utm_content=intro)
 
@@ -293,6 +293,111 @@ As of:               2026-12-11T16:30:00Z
 - A key on a lower plan exits 1 with one line that names the plan, for example `error: this request needs the Alpha plan or higher (403). Your plan: Free. Plans: https://flashalpha.com`.
 
 The key is read only from `FLASHALPHA_API_KEY`. There is no `--api-key` flag, and the key is never printed. Exit codes: `0` success; `1` API or network error, with one line on stderr (`Authentication failed: check FLASHALPHA_API_KEY` for a 401, the plan for a 403 with the API's `try_instead` hint when it sends one, the IV text above for an `iv` 422, the API message for 404 and 429); `2` usage error (including a number out of range), missing key (`Set FLASHALPHA_API_KEY (get a free key at https://flashalpha.com)`), or no listed expiration after today for `--expiration next`. Docs: [flashalpha.com/docs](https://flashalpha.com/docs).
+
+## LLM function calling without a framework (OpenAI, Anthropic)
+
+`flashalpha.ai` gives raw OpenAI function calling and Anthropic tool use the FlashAlpha options analytics tools: key levels (call wall, put wall, gamma flip), option expirations, gamma exposure (GEX) by strike, stock quote, Black-Scholes options Greeks and implied volatility. `get_tool_schemas()` returns them as JSON Schema tool definitions, and `FlashAlphaToolRunner` runs the tool call the model sends back. No agent framework and no extra dependency: it ships in `pip install flashalpha` and uses only the standard library and this SDK.
+
+This first example runs on a Free key and needs no LLM key:
+
+```python
+from flashalpha.ai import FlashAlphaToolRunner, get_tool_schemas
+
+# The six Free-plan tools as OpenAI Chat Completions tool definitions (no API key inside).
+tools = get_tool_schemas("openai")
+print([t["function"]["name"] for t in tools])
+
+# Run a tool call the way a model sends it: a name and a JSON arguments string.
+runner = FlashAlphaToolRunner()  # reads FLASHALPHA_API_KEY
+print(runner.run("flashalpha_key_levels", '{"symbol": "AAPL"}'))
+```
+
+> Sample data, trimmed: synthetic values, not market data (`data_as_of` shows two of its feeds). Your key returns the same shape.
+
+```text
+['flashalpha_key_levels', 'flashalpha_option_expirations', 'flashalpha_gex', 'flashalpha_stock_quote', 'flashalpha_bsm_greeks', 'flashalpha_implied_volatility']
+{'symbol': 'AAPL', 'underlying_price': 250.0, 'as_of': '2026-12-11T15:30:00Z', 'levels': {'gamma_flip': 247.25, 'gamma_flip_status': 'sensitive_root', 'max_positive_gamma': 255.0, 'max_negative_gamma': 245.0, 'call_wall': 260.0, 'put_wall': 240.0, 'highest_oi_strike': 250.0, 'zero_dte_magnet': None}, 'endpoint_version': '2026.12.04', 'data_as_of': {'equity_feed': '2026-12-11T15:30:00Z', 'equity_options_feed': '2026-12-11T15:30:00Z'}}
+```
+
+**Your FlashAlpha key stays in your process.** No schema has an API key property and the key is never a tool argument, so the model provider never receives it. The runner holds the key, `repr(runner)` does not show it, and every error result has it replaced by `***`.
+
+An OpenAI Chat Completions loop (`pip install openai`, `OPENAI_API_KEY` set). The model's arguments go to `runner.run` and the result goes back as `json.dumps(result)`:
+
+```python
+import json
+
+from openai import OpenAI
+
+from flashalpha.ai import FlashAlphaToolRunner, get_tool_schemas
+
+client = OpenAI()  # reads OPENAI_API_KEY
+runner = FlashAlphaToolRunner()  # reads FLASHALPHA_API_KEY
+tools = get_tool_schemas("openai")
+messages = [{"role": "user", "content": "What are the call wall and put wall for AAPL?"}]
+
+while True:
+    reply = client.chat.completions.create(model="gpt-4.1-mini", messages=messages, tools=tools)
+    message = reply.choices[0].message
+    if not message.tool_calls:
+        print(message.content)
+        break
+    messages.append(message.model_dump(exclude_none=True))
+    for call in message.tool_calls:
+        result = runner.run(call.function.name, call.function.arguments)
+        messages.append({"role": "tool", "tool_call_id": call.id, "content": json.dumps(result)})
+```
+
+For the OpenAI Responses API use `get_tool_schemas("openai_responses")`: the same tools in its flat shape, with `"strict": False` because some arguments are optional.
+
+An Anthropic tool use loop (`pip install anthropic`, `ANTHROPIC_API_KEY` set):
+
+```python
+import json
+
+import anthropic
+
+from flashalpha.ai import FlashAlphaToolRunner, get_tool_schemas
+
+client = anthropic.Anthropic()  # reads ANTHROPIC_API_KEY
+runner = FlashAlphaToolRunner()  # reads FLASHALPHA_API_KEY
+tools = get_tool_schemas("anthropic")
+messages = [{"role": "user", "content": "What are the call wall and put wall for AAPL?"}]
+
+while True:
+    reply = client.messages.create(
+        model="claude-sonnet-4-5", max_tokens=1024, messages=messages, tools=tools
+    )
+    messages.append({"role": "assistant", "content": reply.content})
+    if reply.stop_reason != "tool_use":
+        print("".join(block.text for block in reply.content if block.type == "text"))
+        break
+    results = [
+        {"type": "tool_result", "tool_use_id": block.id, "content": json.dumps(runner.run(block.name, block.input))}
+        for block in reply.content
+        if block.type == "tool_use"
+    ]
+    messages.append({"role": "user", "content": results})
+```
+
+The tools and their plans:
+
+| Tool | SDK call and endpoint | Plan |
+|---|---|---|
+| `flashalpha_key_levels(symbol)` | `exposure_levels`, `GET /v1/exposure/levels/{symbol}` | Free |
+| `flashalpha_option_expirations(symbol)` | `options`, `GET /v1/options/{ticker}`: `symbol`, `expirations` (ascending), `next_expiration`, `expiration_count` | Free |
+| `flashalpha_gex(symbol, expiration="next")` | `gex`, `GET /v1/exposure/gex/{symbol}?expiration=`: `symbol`, `underlying_price`, `as_of`, `expiration`, `net_gex`, `gamma_flip`, `gamma_flip_status`, `strikes_total` and the `max_strikes` (default 20) strikes with the largest absolute `net_gex`, in strike order | Free |
+| `flashalpha_stock_quote(symbol)` | `stock_quote`, `GET /stockquote/{ticker}` | Free |
+| `flashalpha_bsm_greeks(spot, strike, dte, sigma, type="call", r?, q?)` | `greeks`, `GET /v1/pricing/greeks` | Free |
+| `flashalpha_implied_volatility(spot, strike, dte, price, type="call", r?, q?)` | `iv`, `GET /v1/pricing/iv` | Free |
+| `flashalpha_max_pain(symbol, expiration?)` | `max_pain`, `GET /v1/maxpain/{symbol}` | Basic: `tier="basic"` |
+| `flashalpha_exposure_summary(symbol)` | `exposure_summary`, `GET /v1/exposure/summary/{symbol}` | Growth: `tier="growth"` |
+
+- `get_tool_schemas(format="openai", tier="free")`: `format` is `"openai"` (Chat Completions, `{"type": "function", "function": {...}}`), `"openai_responses"` or `"anthropic"` (`{"name", "description", "input_schema"}`). `tier="free"` gives 6 tools, `"basic"` 7, `"growth"` 8. Every parameters object is JSON Schema with `"type": "object"`, a `required` list and `"additionalProperties": false`.
+- `FlashAlphaToolRunner(client=None, *, api_key=None, tier="free", max_strikes=20)` reads `FLASHALPHA_API_KEY` when neither `client` nor `api_key` is given. `runner.tool_names` lists the tools of its tier. Only a bad `tier` or `max_strikes` raises `ValueError`.
+- `runner.run(name, arguments)` takes a dict or a JSON string (parsed with `json.loads` only) and checks it before any request: a known tool within the runner's tier, an object with no unknown keys, a symbol of 1 to 12 letters, digits or `. ^ = -` with at least one letter or digit, finite numbers (spot, strike, sigma and price greater than 0, dte 0 or more) and dates as `YYYY-MM-DD`.
+- Every validation or API error is returned, not raised, as `{"error": {"type", "message", "status_code", "required_plan", "current_plan", "try_instead"}}`, so the model can read it and correct its call. A tool above the runner's tier returns an error naming the plan without a request; a 403 from the API fills `required_plan`, `current_plan` and, on Free, `try_instead`.
+- The tool descriptions name each tool's plan, say that `gamma_flip` is a level only when `gamma_flip_status` is `"available"`, and say that on Free, ETFs and indexes (SPY, QQQ, SPX) need Basic, so the model asks for single stocks such as AAPL.
+- `flashalpha_gex` with `expiration="next"` uses 2 requests (the first listed expiry after today's New York date, then GEX for it); every other tool uses 1. The Free plan has 5 requests a day, so a long agent conversation can reach it.
 
 ## Options data as pandas DataFrames
 

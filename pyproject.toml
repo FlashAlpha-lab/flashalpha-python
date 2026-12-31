@@ -4,8 +4,8 @@ build-backend = "hatchling.build"
 
 [project]
 name = "flashalpha"
-version = "1.8.1"
-description = "Python SDK and command line tool for the FlashAlpha options analytics API - live options screener, gamma exposure (GEX), key levels, VRP, delta, vanna, charm, Black-Scholes greeks and implied volatility, max pain, unusual options flow, 0DTE analytics, volatility surfaces, the sell-window per-expiry sell or skip endpoint, and more."
+version = "1.9.0"
+description = "Python SDK and command line tool for the FlashAlpha options analytics API - live options screener, gamma exposure (GEX), key levels, VRP, delta, vanna, charm, Black-Scholes greeks and implied volatility, max pain, unusual options flow, 0DTE analytics, volatility surfaces, the sell-window per-expiry sell or skip endpoint, OpenAI and Anthropic tool schemas for LLM function calling, and more."
 readme = "README.md"
 license = "MIT"
 requires-python = ">=3.10"
@@ -63,6 +63,11 @@ keywords = [
     "max pain command line",
     "options flow cli",
     "unusual options flow",
+    "openai function calling",
+    "anthropic tool use",
+    "llm tools",
+    "llm function calling",
+    "ai agent tools",
 ]
 classifiers = [
     "Development Status :: 3 - Alpha",

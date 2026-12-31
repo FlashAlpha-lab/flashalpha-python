@@ -161,6 +161,52 @@ bad one exits 2. A 403 exits 1 with one line naming the plan. Formatters in `fla
 `format_greeks`, `format_iv`, `format_account`, `format_max_pain`, `format_flow_signals`,
 `format_flow_summary`.
 
+## LLM function calling without a framework (OpenAI, Anthropic)
+
+`flashalpha.ai` (in the core package, standard library only, not imported by `import flashalpha`)
+gives raw OpenAI function calling and Anthropic tool use FlashAlpha tools. The first example runs
+on a Free key with no LLM key:
+
+```python
+from flashalpha.ai import FlashAlphaToolRunner, get_tool_schemas
+
+tools = get_tool_schemas("openai")
+print([t["function"]["name"] for t in tools])
+runner = FlashAlphaToolRunner()  # reads FLASHALPHA_API_KEY
+print(runner.run("flashalpha_key_levels", '{"symbol": "AAPL"}'))
+```
+
+- `get_tool_schemas(format="openai", tier="free") -> list[dict]`. `format`: `"openai"` (Chat
+  Completions `{"type": "function", "function": {name, description, parameters}}`),
+  `"openai_responses"` (`{"type": "function", name, description, parameters, "strict": False}`),
+  `"anthropic"` (`{name, description, input_schema}`). Every parameters object has `"type":
+  "object"`, a `required` list and `"additionalProperties": false`. `tier`: `"free"` 6 tools,
+  `"basic"` 7, `"growth"` 8.
+- Free tools: `flashalpha_key_levels(symbol)` (GET /v1/exposure/levels/{symbol}),
+  `flashalpha_option_expirations(symbol)` (GET /v1/options/{ticker}; returns symbol, expirations
+  ascending, next_expiration, expiration_count), `flashalpha_gex(symbol, expiration="next")` (GET
+  /v1/exposure/gex/{symbol}; returns symbol, underlying_price, as_of, expiration, net_gex,
+  gamma_flip, gamma_flip_status, strikes_total and the top `max_strikes` strikes by |net_gex| in
+  strike order; "next" adds GET /v1/options/{ticker}), `flashalpha_stock_quote(symbol)` (GET
+  /stockquote/{ticker}), `flashalpha_bsm_greeks(spot, strike, dte, sigma, type="call", r?, q?)`
+  (GET /v1/pricing/greeks), `flashalpha_implied_volatility(spot, strike, dte, price, type="call",
+  r?, q?)` (GET /v1/pricing/iv). Basic: `flashalpha_max_pain(symbol, expiration?)` (GET
+  /v1/maxpain/{symbol}). Growth: `flashalpha_exposure_summary(symbol)` (GET
+  /v1/exposure/summary/{symbol}).
+- `FlashAlphaToolRunner(client=None, *, api_key=None, tier="free", max_strikes=20)` reads
+  `FLASHALPHA_API_KEY` when neither client nor key is given; `.tool_names`; `.run(name, arguments)`
+  takes a dict or a JSON string (json.loads only) and returns a dict. It validates before any
+  request (known tool in the tier, an object with no unknown keys, symbol
+  `^[A-Za-z0-9.^=-]{1,12}$` with a letter or digit, finite numbers, spot/strike/sigma/price > 0, dte >= 0, dates
+  YYYY-MM-DD). Errors are returned, not raised: `{"error": {"type", "message", "status_code",
+  "required_plan", "current_plan", "try_instead"}}`, with the key masked in every string. Only a
+  bad `tier` or `max_strikes` raises ValueError.
+- The key is never in a schema or a tool argument, so the model provider never receives it.
+- Send results back as `json.dumps(result)`: an OpenAI `{"role": "tool", "tool_call_id": ...}`
+  message, or an Anthropic `tool_result` block with the `tool_use_id`.
+- On Free (5 requests a day), ETFs and indexes (SPY, QQQ, SPX) need Basic: use single stocks such
+  as AAPL. `gamma_flip` is a level only when `gamma_flip_status` is `"available"`.
+
 ## Options data as pandas DataFrames (options chain pandas, GEX dataframe)
 
 `pip install "flashalpha[pandas]"` adds two methods. pandas is imported only when they are
