@@ -1,6 +1,6 @@
 # FlashAlpha Python SDK
 
-> FlashAlpha is an institutional-grade options analytics API: dealer
+> FlashAlpha is an options analytics API: dealer
 > positioning (GEX/DEX/VEX/CHEX), gamma flip, call/put walls, max pain,
 > 0DTE attribution, variance risk premium, IV term structure, and
 > macro context, each on one round-trip per endpoint.
@@ -10,17 +10,13 @@ delayed data, and upstream data age still applies. For point-in-time replay
 of the analytics endpoints (SPY from 2017-01-03), see the companion
 `flashalpha-historical` package.
 
-## sell-window: should you sell options today?
+## sell-window: sell or skip per expiry (SPY, QQQ, IWM)
 
-`fa.sell_window(symbol)` calls `GET /v1/strategies/sell-window/{symbol}`. Answers "should you sell options today?" every session for SPY, QQQ and IWM: sell, skip or unavailable for four listed expiries, with the trades to place on a sell (strikes, quotes, exit rule). More than 5 million backtests led to this endpoint. Own response shape (`SellWindowResponse`), not the strategy decision envelope. Live answers need Basic or higher through November 2026, and Growth or higher from December 1, 2026. Backtesting past sessions needs Growth or higher: Growth covers the last 12 months, Alpha the full archive.
-
-Backtest, 2018 to 2026, against selling the same trades every day: at the same trade size, max drawdown $255k vs $959k and Sharpe ratio 0.76 vs 0.61; sized to the same max drawdown, total P&L $3.55M vs $2.32M. These are two separate choices, not one result. Past results do not guarantee future returns, and this is data, not investment advice.
+`fa.sell_window(symbol)` calls `GET /v1/strategies/sell-window/{symbol}` and returns one answer per session for SPY, QQQ and IWM. `windows` has four entries (the same-day expiry, then the expiries closest to one week, two weeks and one month out), each with an `action` of `sell`, `skip` or `unavailable`. On `sell` the window lists `candidates`: the structure (`short_put`, `short_call`, `short_strangle`, `short_straddle`, `tail_hedged_put`, `put_credit_spread`, `put_bwb`), its legs with strikes, deltas and quotes, `mid_credit` and the exit rule (`expiry` or `tp50`). The answer is set from the previous session's close and stays fixed for the session; any other symbol returns every window as `unavailable`. Own response shape (`SellWindowResponse`), not the strategy decision envelope. Plan: Growth or higher (Basic or higher applied only through November 2026). Past sessions through the historical API with `?at=`: Growth for the last 12 months, Alpha for any past session. This is data, not investment advice.
 
 - Reference: https://github.com/FlashAlpha-lab/flashalpha-python/blob/main/docs/sell-window.md
 - API docs: https://flashalpha.com/docs/lab-api-strategies-sell-window
-- Backtest: https://flashalpha.com/articles/sell-window-backtest-every-trade-2018-2026
-- Trading guide: https://flashalpha.com/articles/complete-guide-trading-sell-window-spy-qqq-iwm
-- When not to sell options: https://flashalpha.com/articles/when-not-to-sell-options-negative-gamma-spy-qqq-short-premium-backtest
+- Backtest method: https://flashalpha.com/articles/sell-window-backtest-every-trade-2018-2026
 
 ## Data provenance
 
@@ -28,7 +24,8 @@ Every response carries `data_as_of`: when each upstream feed last delivered to t
 that answered - equity and index spot, their option chains, futures and futures options,
 the classified trade tape, settled open interest, and the macro series, each reported
 separately because they arrive over different pipes and fail independently. `null` means
-that node has not seen that feed, not that it is broken. Read each feed against its own
+no usable timestamp was observed for that feed (live quote and chain requests report only
+the feeds read during that request), not that it is broken. Read each feed against its own
 cadence: settled open interest dated to the previous session's close is correct, while an
 options feed an hour behind during the regular session is not. `endpoint_version`
 identifies the deployment. Full reference:
@@ -222,9 +219,11 @@ vrp = client.vrp("SPY")
   HV, VRP, 25-delta skew, IV term structure, options flow aggregates,
   full dealer exposure (Greeks, walls, gamma flip, max pain, hedging
   estimate, 0DTE attribution, top strikes), and macro context (VIX,
-  VVIX, SKEW, SPX, MOVE, term structure, fear/greed). Paid keys get live
-  data, Free keys get delayed data, and calls without a key get the
-  previous trading session's snapshot.
+  VVIX, SKEW, SPX, MOVE, term structure, fear/greed). Any authenticated
+  key gets live summaries with its plan's field restrictions. Calls
+  without a key get the newest snapshot captured before today in US
+  Eastern time, which can be older than the previous session. Futures
+  summaries use that snapshot below Growth.
 - `GET /v1/exposure/summary/{symbol}`: net dealer Greeks
   (gamma/delta/vanna/charm), gamma flip, ±1% hedging estimate,
   verbal regime narratives, 0DTE attribution. (Growth+)

@@ -1,31 +1,36 @@
 """FlashAlpha SDK quick start - runs on a Free API key and makes 4 requests."""
 
-from datetime import date
-
 from flashalpha import FlashAlpha
+from flashalpha.cli import next_expiration
 
 SYMBOL = "AAPL"  # Free covers single stocks. ETFs such as SPY need Basic or higher.
 
 
 def flip(payload):
-    """Format ``gamma_flip``, which is ``None`` for most chains.
+    """Format ``gamma_flip`` together with ``gamma_flip_status``.
 
-    When no level is published the API returns ``gamma_flip: null`` and a
-    ``gamma_flip_status`` reason code (e.g. ``"no_boundary"``). Anything
-    other than ``"available"`` means there is no flip to show.
+    ``gamma_flip`` is a certified level only when ``gamma_flip_status`` is
+    ``"available"``. Any other status is a reason code: ``gamma_flip`` is then
+    ``None`` (no level) or a number that failed certification (an unverified
+    level), and neither is shown as a level.
     """
     level = payload.get("gamma_flip")
+    status = payload.get("gamma_flip_status") or "unavailable"
+    if status == "available" and level is not None:
+        return f"{level:.2f}"
     if level is None:
-        return f"n/a ({payload.get('gamma_flip_status') or 'unavailable'})"
-    return f"{level:.2f}"
+        return f"n/a ({status})"
+    return f"unverified ({status})"
 
 
 # 1. Initialize with your API key
 fa = FlashAlpha("YOUR_API_KEY")
 
-# 2. Pick the next listed expiration (request 1)
-listed = [e["expiration"] for e in fa.options(SYMBOL)["expirations"]]
-expiry = next(e for e in sorted(listed) if e > date.today().isoformat())
+# 2. Pick the first expiration after today's New York date (request 1).
+# A same-day expiry needs Growth, so it is skipped.
+expiry = next_expiration(fa.options(SYMBOL))
+if expiry is None:
+    raise SystemExit(f"No {SYMBOL} expiration is listed after today")
 
 # 3. Get gamma exposure for that expiration (request 2)
 # GEX across all expirations at once needs Growth or higher.

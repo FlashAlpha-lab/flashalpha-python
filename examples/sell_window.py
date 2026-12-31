@@ -1,4 +1,4 @@
-"""Should you sell options today? Print the sell-window answer for one symbol.
+"""sell-window: print the sell, skip or unavailable action per expiry for one symbol (Growth+).
 
 Run:  FLASHALPHA_API_KEY=... python examples/sell_window.py SPY
 Docs: https://flashalpha.com/docs/lab-api-strategies-sell-window
@@ -15,7 +15,7 @@ answer = fa.sell_window(symbol)
 
 print(f"{answer['symbol']} session {answer['session']}")
 if answer.get("legs_indicative"):
-    print("Quotes are from before the 09:35 ET entry. Call again at or after 09:35 ET for the strikes to trade.")
+    print("Quotes are from before the 09:35 ET entry. Call again at or after 09:35 ET for current candidate strikes.")
 
 for window in answer["windows"]:
     print(f"{window.get('expiry', 'no listed expiry')}: {window['action']}")

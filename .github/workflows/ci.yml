@@ -16,4 +16,4 @@ jobs:
         with:
           python-version: ${{ matrix.python-version }}
       - run: pip install -e ".[dev,pandas]"
-      - run: pytest tests/test_client.py tests/test_quickstart.py tests/test_cli.py tests/test_frames.py -v
+      - run: pytest tests/test_client.py tests/test_quickstart.py tests/test_cli.py tests/test_frames.py tests/test_docs.py tests/test_response_envelope.py -v

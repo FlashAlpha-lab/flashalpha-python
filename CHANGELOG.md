@@ -1,5 +1,21 @@
 # Changelog
 
+## 1.8.1 - 2026-12-31
+
+Documentation only. No code or interface change: every method, argument and response is the same as in 1.8.0.
+
+### Changed
+- sell-window sections in README.md, llms.txt, AGENTS.md and docs/sell-window.md are retitled "sell-window: sell or skip per expiry (SPY, QQQ, IWM)". They describe what `GET /v1/strategies/sell-window/{symbol}` returns: for each of four expiry windows an `action` of `sell`, `skip` or `unavailable`, and on `sell` the candidate structures with strikes, quotes, the credit at mid and the exit rule. The backtest figure tables, P&L, drawdown, Sharpe ratio and sizing sentences, the forward-test and trading-guide links and the question-style headings are removed; one link to the backtest article on flashalpha.com remains. The plan reads Growth or higher (Basic or higher applied only through November 2026).
+- The `sell_window()` and `SellWindowResponse` docstrings and `examples/sell_window.py` use the same neutral wording. docs/sell-window.md samples use invented dates labelled "Sample data", and `at=<session>T09:35:00` is marked as US Eastern time.
+- The 1.4.0 entry below is reworded without advice-like copy; the PyPI keyword "when to sell options" is replaced by "sell or skip per expiry".
+- llms.txt describes FlashAlpha as "an options analytics API".
+- AGENTS.md: no em dashes; the sell-window routing list of "should I sell" questions and the backtest drawdown and P&L figures are removed.
+- article-flashalpha-python-sdk.md: no em dashes; the quick start and key levels examples run on a Free key (AAPL with one expiry; SPY needs Basic); the key levels example no longer reads a `max_pain` field that the levels endpoint does not return; examples above Free name their plan; the 0DTE expected-move and VRP sentences describe what the numbers measure; the plan table matches the README.
+- pyproject description: "the sell-window per-expiry sell or skip endpoint".
+
+### Added
+- tests/test_docs.py (offline): README.md, llms.txt, AGENTS.md, docs/sell-window.md and the article contain no em dash, no "institutional-grade", none of the words that describe FlashAlpha data as computed or stored ahead of time, and no "you should" or "should you", and the sell-window sections carry no backtest figures or sizing text. tests/test_quickstart.py also checks that the first python block of the README is the Free Quick Start.
+
 ## 1.8.0 - 2026-12-31
 
 ### Added
@@ -63,7 +79,7 @@
 ## 1.4.0 - 2026-11-06
 
 ### Added
-- **sell-window** (`fa.sell_window(symbol)`) for `GET /v1/strategies/sell-window/{symbol}`: should you sell options today? `sell`, `skip` or `unavailable` for four listed expiries on SPY, QQQ and IWM, with the trades to place on a sell (strikes, quotes, exit rule). More than 5 million backtests led to this endpoint. Live answers need Basic or higher through November 2026, and Growth or higher from December 1, 2026. Backtesting any past session needs Alpha or higher.
+- **sell-window** (`fa.sell_window(symbol)`) for `GET /v1/strategies/sell-window/{symbol}`: an `action` of `sell`, `skip` or `unavailable` for each of four expiry windows on SPY, QQQ and IWM, and on `sell` the candidate structures (strikes, quotes, exit rule). Live answers needed Basic or higher through November 2026, and Growth or higher from December 1, 2026. Past sessions come from the historical API: Growth for the last 12 months, Alpha for any past session. (Wording revised in 1.8.1.)
 - **`SellWindowResponse`** with typed windows, candidates and legs. It has its own shape, not the strategy decision envelope.
 - `docs/sell-window.md`, a full reference with the backtest, FAQ and links.
 

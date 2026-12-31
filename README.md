@@ -92,7 +92,15 @@ for strike in gex["strikes"][:5]:
 }
 ```
 
-`fa.gex()` returns this JSON as a plain `dict`, typed as `GexResponse` for editor completion.
+`fa.gex()` returns this JSON as a plain `dict`, typed as `GexResponse` for editor completion. With the sample data above, the Quick Start prints:
+
+```text
+Net GEX: $412,500,000
+Gamma flip: 246.5 (available)
+  245.0: net $-13,500,000
+  250.0: net $54,300,000
+  255.0: net $62,200,000
+```
 
 Get your free API key at [flashalpha.com](https://flashalpha.com/?utm_source=github&utm_medium=readme&utm_campaign=repo-flashalpha-python&utm_content=quick-start). No credit card required.
 
@@ -353,9 +361,11 @@ print(chain[["type", "expiry", "strike", "bid", "ask", "implied_vol", "delta", "
 
 The functions also live in `flashalpha.frames` (`gex_frame(fa, "AAPL", expiration=...)`, `option_chain_frame(fa, "AAPL", ...)`). pandas is imported only when you call them, so `import flashalpha` works without pandas. Without it they raise `ImportError: pandas is required: pip install "flashalpha[pandas]"`. Docs: [flashalpha.com/docs](https://flashalpha.com/docs).
 
-## sell-window: should you sell options today?
+## sell-window: sell or skip per expiry (SPY, QQQ, IWM)
 
-Option sellers get wiped out on a few bad days. sell-window tells you which days to stay out, and on the days it says sell, it hands you the trades: which expiry, which strikes and how to exit. Every session, for SPY, QQQ and IWM. More than 5 million backtests led to this one endpoint.
+`fa.sell_window(symbol)` calls `GET /v1/strategies/sell-window/{symbol}` and returns one answer per session for SPY, QQQ and IWM. For each of four expiry windows it gives an `action` of `sell`, `skip` or `unavailable`. On `sell` the window also lists the candidate structures, with strikes from the option chain, each contract's delta and quote, the credit at mid and the exit rule.
+
+**Growth plan or higher** (Basic or higher applied only through November 2026).
 
 ```python
 from flashalpha import FlashAlpha
@@ -369,23 +379,15 @@ for window in answer["windows"]:
         print(" ", trade["structure"], trade.get("mid_credit"), trade["exit"])
 ```
 
-Each of the four windows (the same-day expiry, then the expiries closest to one week, two weeks and one month out) says `sell`, `skip` or `unavailable`. On a sell it lists the trades, with strikes, quotes and the exit rule. On a skip there is nothing to do.
+- `windows` always has four entries, in this order: the same-day expiry, then the expiries closest to one week, two weeks and one month out. `expiry` is absent when no listed expiry falls in that window's range.
+- `action` is `sell`, `skip` (no new trade at that expiry) or `unavailable` (no answer, for example a symbol outside coverage); `unavailable` reads like a skip.
+- `candidates` is present only on `sell`. Each one has a `structure` (`short_put`, `short_call`, `short_strangle`, `short_straddle`, `tail_hedged_put`, `put_credit_spread` or `put_bwb`), its `legs` (side, quantity, type, strike, delta, bid, ask), `mid_credit` (net credit per share at mid) and `exit` (`expiry`, or `tp50`: close at half of the credit or less, otherwise hold to expiration).
+- The answer is set from the previous session's close and stays fixed for the session. Any symbol other than SPY, QQQ or IWM returns every window as `unavailable`.
+- Past sessions come from the historical API with `?at=`: Growth for the last 12 months, Alpha for any past session ([flashalpha-historical-python](https://github.com/FlashAlpha-lab/flashalpha-historical-python)).
 
-| Backtest, 2018 to 2026 | Following sell-window | Selling the same trades every day |
-|---|---|---|
-| Max drawdown at the same trade size | $255k | $959k |
-| Worst month at the same trade size | -$171k | -$307k |
-| Sharpe ratio | 0.76 | 0.61 |
-| Total P&L at the same max drawdown | $3.55M | $2.32M |
-| Worst day at the same max drawdown | -$258k | -$385k |
+The response describes the rule's output for each expiry. It is data, not investment advice, and it says nothing about positions already open. Short options can lose more than the premium collected.
 
-Cut the risk or earn more. Keep your trade size and the deepest drawdown falls 73%. Or size up about 3.8 times, until the deepest drawdown matches, and you earn 53% more. These are two separate choices, not one result.
-
-**Plans:** Live answers need Basic or higher through November 2026, and Growth or higher from December 1, 2026. Backtesting past sessions needs Growth or higher: Growth covers the last 12 months, Alpha the full archive. Backtest with [flashalpha-historical-python](https://github.com/FlashAlpha-lab/flashalpha-historical-python).
-
-**Read more:** [API docs](https://flashalpha.com/docs/lab-api-strategies-sell-window?utm_source=github&utm_medium=readme&utm_campaign=repo-flashalpha-python&utm_content=sell-window) | [trading guide](https://flashalpha.com/articles/complete-guide-trading-sell-window-spy-qqq-iwm?utm_source=github&utm_medium=readme&utm_campaign=repo-flashalpha-python&utm_content=sell-window) | [every backtested trade](https://flashalpha.com/articles/sell-window-backtest-every-trade-2018-2026?utm_source=github&utm_medium=readme&utm_campaign=repo-flashalpha-python&utm_content=sell-window) | [sell-window in depth](https://github.com/FlashAlpha-lab/flashalpha-python/blob/main/docs/sell-window.md) | [plans](https://flashalpha.com/pricing?utm_source=github&utm_medium=readme&utm_campaign=repo-flashalpha-python&utm_content=sell-window) | [live forward test on Discord](https://discord.gg/UtH22J8df2)
-
-*Backtest on SPY, QQQ and IWM, January 2018 to October 2026, at halfway fills and $1 per contract. At one contract set per signal, following it made $945,541 on 20,883 trades; selling every day made $2,321,150 on 56,975. At 3.76 times the contracts, both fell $958,924 at their deepest, and the worst month was -$642,135 against -$307,241. Past results do not guarantee future returns, and short options can lose more than the premium collected. The skip call applies to new trades, so it cannot protect open positions from a sudden shock. This is data, not investment advice.*
+**Read more:** [API docs](https://flashalpha.com/docs/lab-api-strategies-sell-window?utm_source=github&utm_medium=readme&utm_campaign=repo-flashalpha-python&utm_content=sell-window) | [sell-window in depth](https://github.com/FlashAlpha-lab/flashalpha-python/blob/main/docs/sell-window.md) | [backtest method](https://flashalpha.com/articles/sell-window-backtest-every-trade-2018-2026?utm_source=github&utm_medium=readme&utm_campaign=repo-flashalpha-python&utm_content=sell-window) | [plans](https://flashalpha.com/pricing?utm_source=github&utm_medium=readme&utm_campaign=repo-flashalpha-python&utm_content=sell-window)
 
 ## Data provenance: `data_as_of`
 
@@ -430,8 +432,10 @@ stamps: DataAsOf = gex["data_as_of"]
   close is correct: settled open interest is published once per session, so on a Monday
   the newest figure that exists is Friday's. An options feed an hour behind during the
   regular session is not correct.
-- **`null` means "not seen on this node", not "broken".** A node that has never been
-  asked for a futures symbol has never opened that feed.
+- **`null` means "no usable timestamp observed", not "broken".** Live quote and chain
+  requests report the feeds read during that request, so a feed the request did not read,
+  or one without a usable timestamp, is `null` (live quote and chain responses currently
+  report `oi_feed` and `macro_feed` as `null`). Other routes report the background feed clock.
 - **Spot and options are separate on purpose.** They arrive over different pipes and can
   fail independently.
 - **It evidences feed activity, not per-contract freshness.** An illiquid strike may not
@@ -607,7 +611,8 @@ Earnings calendar, implied-move decomposition (earnings jump vs baseline diffusi
 
 ```python
 em = fa.earnings_expected_move("AAPL")                          # Growth+
-print(em["earnings_date"], em.get("implied_move_pct"))
+move = em.get("expected_move") or {}  # null when the term structure cannot be decomposed
+print(em["earnings_date"], move.get("earnings_implied_pct"))
 events = fa.earnings_screener(sort="vrp_richest", days=14)      # Alpha+
 ```
 
@@ -764,7 +769,7 @@ Get your API key at **[flashalpha.com](https://flashalpha.com/?utm_source=github
 | `fa.vrp_history(symbol)` | Daily VRP time series for charting/backtesting | Alpha+ |
 | `fa.vix_state()` | Over/under-vixing regime (VIX vs SPX realized vol) | Growth+ |
 | `fa.universe(...)` | Curated tier-1/tier-2 symbol directory | Public |
-| `fa.screener_fields()` | List screener-referenceable fields and types | Free+ |
+| `fa.screener_fields()` | List screener-referenceable fields and types | Growth+ |
 | `fa.flow_dealer_premium(symbol)` | Full-tape Net Dealer Premium roll-up | Alpha+ |
 | `fa.flow_stock_bars(symbol, resolution=...)` | Multi-resolution OHLCV+flow bars | Alpha+ |
 | `fa.flow_zero_dte_snapshot(symbol)` | Live intraday 0DTE shape + flow direction | Growth+ |
@@ -783,7 +788,7 @@ Get your API key at **[flashalpha.com](https://flashalpha.com/?utm_source=github
 | `fa.strategy_skew(symbol)` | Strategy signal: skew richness | Growth+ |
 | `fa.strategy_term_structure(symbol)` | Strategy signal: IV term-structure slope | Growth+ |
 | `fa.strategy_tail_pricing(symbol)` | Strategy signal: tail (deep-wing) pricing | Growth+ |
-| `fa.sell_window(symbol)` | sell-window: should you sell options today? Sell or skip per expiry, with the trades to place (SPY, QQQ, IWM) | Basic+ through Nov 2026, then Growth+ |
+| `fa.sell_window(symbol)` | sell-window: sell, skip or unavailable per expiry, with candidate structures, strikes and exit rules on a sell (SPY, QQQ, IWM) | Growth+ (Basic+ only through Nov 2026) |
 | `fa.earnings_calendar(...)` | Upcoming earnings calendar | Growth+ |
 | `fa.earnings_expected_move(symbol)` | Earnings implied-move decomposition | Growth+ |
 | `fa.earnings_history(symbol)` | Past earnings: surprises, moves, IV crush | Growth+ |

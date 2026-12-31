@@ -1300,19 +1300,20 @@ class FlashAlpha:
     # ── sell-window (own response shape) ────────────────────────────
 
     def sell_window(self, symbol: str) -> SellWindowResponse:
-        """Should you sell options today? One answer per session for SPY, QQQ and IWM.
+        """sell-window: sell or skip per expiry for SPY, QQQ and IWM, one answer per session.
 
-    Built from more than 5 million backtests. For four listed expiries (same day,
-    then the expiries closest to one week, two weeks and one month out) each
-    window says ``sell``, ``skip`` or ``unavailable``. On a sell it lists the
-    trades to place, with strikes, quotes and the exit rule. On a skip there is
-    nothing to do. Treat ``unavailable`` like a skip.
+    For four expiry windows (same day, then the expiries closest to one week,
+    two weeks and one month out) each window has an ``action`` of ``sell``,
+    ``skip`` or ``unavailable``; its ``expiry`` is absent when no listed expiry
+    falls in that window's range. On ``sell`` it lists the candidate structures,
+    with strikes, deltas, quotes, the credit at mid and the exit rule. On
+    ``skip`` there are no candidates; ``unavailable`` reads like a skip.
 
     The answer is set from the previous session's close and stays fixed for the
     session. Any symbol other than SPY, QQQ or IWM returns every window as
-    ``unavailable``. Requires Basic+ through November 2026, Growth+ from
-    December 1, 2026. Backtest past sessions with ``flashalpha-historical`` (Growth+:
-    the last 12 months on Growth, the full archive on Alpha).
+    ``unavailable``. Requires Growth+ (Basic+ applied only through November
+    2026). Past sessions come from ``flashalpha-historical`` (Growth: the last
+    12 months; Alpha: any past session).
 
     Docs: https://flashalpha.com/docs/lab-api-strategies-sell-window
     """

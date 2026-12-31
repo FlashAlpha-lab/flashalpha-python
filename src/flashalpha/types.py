@@ -5570,10 +5570,10 @@ class SellWindowWindow(TypedDict, total=False):
 class SellWindowResponse(TypedDict, total=False):
     """sell-window answer from ``GET /v1/strategies/sell-window/{symbol}``.
 
-    ``spot``, ``quoted_at`` and ``legs_indicative`` are present when a window sells
-    and an option chain could be loaded.
+    ``spot``, ``quoted_at`` and ``legs_indicative`` are present when a window sells.
     When ``legs_indicative`` is true the quotes are from before that session's
-    09:35 ET entry: call again at or after 09:35 ET for the strikes to trade.
+    09:35 ET entry: a call at or after 09:35 ET returns candidate strikes from
+    quotes taken at that time (``quoted_at``).
     """
 
     symbol: str

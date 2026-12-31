@@ -4,8 +4,8 @@ build-backend = "hatchling.build"
 
 [project]
 name = "flashalpha"
-version = "1.8.0"
-description = "Python SDK and command line tool for the FlashAlpha options analytics API - live options screener, gamma exposure (GEX), key levels, VRP, delta, vanna, charm, Black-Scholes greeks and implied volatility, max pain, unusual options flow, 0DTE analytics, volatility surfaces, the sell-window sell-or-skip call for option sellers, and more."
+version = "1.8.1"
+description = "Python SDK and command line tool for the FlashAlpha options analytics API - live options screener, gamma exposure (GEX), key levels, VRP, delta, vanna, charm, Black-Scholes greeks and implied volatility, max pain, unusual options flow, 0DTE analytics, volatility surfaces, the sell-window per-expiry sell or skip endpoint, and more."
 readme = "README.md"
 license = "MIT"
 requires-python = ">=3.10"
@@ -46,7 +46,7 @@ keywords = [
     "option selling",
     "short premium",
     "premium selling",
-    "when to sell options",
+    "sell or skip per expiry",
     "options cli",
     "gex command line",
     "gamma exposure cli",
@@ -125,4 +125,6 @@ exclude = [
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
+# Offline by default: the live tests run only with an explicit `pytest -m integration`.
+addopts = "-m 'not integration'"
 markers = ["integration: hits the live FlashAlpha API (deselect with -m 'not integration')"]
