@@ -1,11 +1,12 @@
-# FlashAlpha — Python SDK
+# FlashAlpha Python SDK
 
 > FlashAlpha is an institutional-grade options analytics API: dealer
 > positioning (GEX/DEX/VEX/CHEX), gamma flip, call/put walls, max pain,
 > 0DTE attribution, variance risk premium, IV term structure, and
-> macro context — all on one round-trip per endpoint.
+> macro context, each on one round-trip per endpoint.
 
-This is the live (current-minute) Python SDK. For point-in-time replay
+This is the live Python SDK: paid plans get live data and a Free key gets
+delayed data, and upstream data age still applies. For point-in-time replay
 of the analytics endpoints (SPY from 2017-01-03), see the companion
 `flashalpha-historical` package.
 
@@ -54,11 +55,77 @@ print("Call wall:", levels["call_wall"])
 print("Put wall:", levels["put_wall"])
 
 # Use gamma_flip as a level only when its status is "available".
-if levels["gamma_flip_status"] == "available":
+if levels.get("gamma_flip_status") == "available":
     print("Gamma flip:", levels["gamma_flip"])
 else:
-    print("Gamma flip not verified:", levels["gamma_flip_status"])
+    print("Gamma flip not verified:", levels.get("gamma_flip_status"))
 ```
+
+## Command line (options CLI for GEX and key levels)
+
+`pip install flashalpha` also installs a `flashalpha` command (or `python -m flashalpha`): a
+gamma exposure command line (GEX CLI) for the call wall, put wall, gamma flip and GEX by strike.
+The key is read only from `FLASHALPHA_API_KEY`; there is no key flag.
+
+```bash
+pip install flashalpha
+export FLASHALPHA_API_KEY=YOUR_API_KEY
+flashalpha levels AAPL
+flashalpha gex AAPL --expiration next
+```
+
+Both commands run on a Free key for single stocks such as AAPL. Output below is Sample data
+(synthetic numbers, not market data).
+
+```text
+$ flashalpha levels AAPL
+Symbol:             AAPL
+Underlying price:   250.00
+As of:              2026-12-11T15:30:00Z
+Call wall:          260.00
+Put wall:           240.00
+Gamma flip:         247.25 (unverified: sensitive_root)
+Max positive gamma: 255.00
+Max negative gamma: 245.00
+Highest OI strike:  250.00
+0DTE magnet:        n/a
+```
+
+```text
+$ flashalpha gex AAPL --expiration next --top 3
+Symbol:           AAPL
+Expiration:       2026-12-18
+Underlying price: 250.00
+Net GEX:          $412,500,000
+Gamma flip:       246.50 (available)
+As of:            2026-12-11T15:30:00Z
+
+3 of 41 strikes with the largest absolute net GEX, in strike order:
+      Strike         Call GEX          Put GEX          Net GEX
+      245.00      $38,200,000     -$51,700,000     -$13,500,000
+      250.00      $96,400,000     -$42,100,000      $54,300,000
+      255.00      $71,800,000      -$9,600,000      $62,200,000
+```
+
+`gamma_flip` is a certified level only when `gamma_flip_status` is `available`; a number with any
+other status prints as `<value> (unverified: <status>)`, and no regime is derived from it. A null
+prints as `n/a`.
+
+- `flashalpha levels SYMBOL [--json]`: `GET /v1/exposure/levels/{symbol}`, 1 request.
+- `flashalpha gex SYMBOL --expiration next|YYYY-MM-DD [--top N=10] [--json]`:
+  `GET /v1/exposure/gex/{symbol}?expiration=`. `next` (the default) first calls
+  `GET /v1/options/{ticker}` and takes the earliest expiration strictly after today's New York
+  date (2 requests); a date is sent unchanged (1 request). Lists the N strikes with the largest
+  absolute `net_gex`, in strike order. `--json` prints the raw response.
+
+A same-day expiry and full-chain GEX need Growth, and ETFs such as SPY need Basic or higher. The
+Free plan has 5 requests a day. Exit codes: 0 success; 1 API or network error
+(`Authentication failed: check FLASHALPHA_API_KEY` for a 401, the plan the API names and
+`try_instead` for a 403, the API message for 404 and 429); 2 usage error, missing key, or no
+listed expiration after today. Python helpers in `flashalpha.cli`: `main(argv=None) -> int`,
+`next_expiration(meta, now=None) -> str | None` (meta is `FlashAlpha.options(...)`),
+`next_expiry(expirations, today)`, `format_gex(resp, expiry, top=10)`, `format_levels(resp)`.
+Docs: https://flashalpha.com/docs
 
 ETFs, indexes and the calls below need a paid plan:
 
@@ -78,52 +145,52 @@ vrp = client.vrp("SPY")
 
 ## Key endpoints
 
-- `GET /v1/stock/{symbol}/summary` — single best snapshot. Price, IV,
+- `GET /v1/stock/{symbol}/summary`: single best snapshot. Price, IV,
   HV, VRP, 25-delta skew, IV term structure, options flow aggregates,
   full dealer exposure (Greeks, walls, gamma flip, max pain, hedging
   estimate, 0DTE attribution, top strikes), and macro context (VIX,
   VVIX, SKEW, SPX, MOVE, term structure, fear/greed). Paid keys get live
   data, Free keys get delayed data, and calls without a key get the
   previous trading session's snapshot.
-- `GET /v1/exposure/summary/{symbol}` — net dealer Greeks
+- `GET /v1/exposure/summary/{symbol}`: net dealer Greeks
   (gamma/delta/vanna/charm), gamma flip, ±1% hedging estimate,
   verbal regime narratives, 0DTE attribution. (Growth+)
-- `GET /v1/exposure/zero-dte/{symbol}` — same-day-expiry deep dive:
+- `GET /v1/exposure/zero-dte/{symbol}`: same-day-expiry deep dive:
   ±10bp / ±25bp / ±50bp / ±1% hedging buckets, pin-risk scoring,
   time-to-close decay, vol context, full strike grid. (Growth+)
-- `GET /v1/exposure/levels/{symbol}` — pared-down headline strikes:
+- `GET /v1/exposure/levels/{symbol}`: pared-down headline strikes:
   gamma flip, max ±gamma, call wall, put wall, highest OI, 0DTE magnet.
-  (Free for stocks, Basic for ETFs and indexes; the magnet needs Growth)
-- `GET /v1/exposure/narrative/{symbol}` — LLM-friendly verbal output:
+  (Free for stocks, Basic for ETFs and indexes)
+- `GET /v1/exposure/narrative/{symbol}`: LLM-friendly verbal output:
   plain-English narrative strings safe to surface verbatim, paired
   with the numeric data block that backs them. (Growth+)
-- `GET /v1/vrp/{symbol}` — Variance Risk Premium dashboard: core IV
+- `GET /v1/vrp/{symbol}`: Variance Risk Premium dashboard: core IV
   vs RV ladders, directional skew (downside vs upside), term VRP,
   GEX-conditioned harvest score, vanna-conditioned outlook, regime
   classification, strategy suitability scores. (Alpha+)
-- `GET /v1/maxpain/{symbol}` — strike where total option-holder pain
+- `GET /v1/maxpain/{symbol}`: strike where total option-holder pain
   is minimized; per-strike pain curve, OI breakdown, per-expiry
   calendar, GEX-based dealer alignment, expected move, pin
   probability. (Basic+)
-- `GET /v1/pricing/greeks` — stateless Black-Scholes-Merton pricer:
+- `GET /v1/pricing/greeks`: stateless Black-Scholes-Merton pricer:
   theoretical price plus first/second/third-order Greeks
   (delta, gamma, theta, vega, rho, vanna, charm, vomma, dual delta,
   speed, zomma, color, ultima, lambda, veta). (Free)
 
-## Flow — live, simulation-aware (Growth+ and Alpha+)
+## Flow: live, simulation-aware (Growth+ and Alpha+)
 
 Intraday trade-tape-adjusted dealer exposure plus the raw options/stock
-flow feed — 24 endpoints under `/v1/flow/*`:
+flow feed, 24 endpoints under `/v1/flow/*`:
 
 - **Analytics** (snake_case): `flow_levels`, `flow_pin_risk`,
   `flow_summary`, `flow_oi`, `flow_gex`, `flow_dex`, `flow_dealer_risk`,
-  `flow_live` — live gamma flip / call & put walls / max pain, 0DTE
+  `flow_live`: live gamma flip / call & put walls / max pain, 0DTE
   pin score, flow direction + headline GEX shift, OI simulator state,
   flow-adjusted GEX/DEX per strike, settled-vs-live dealer risk, and an
   everything-at-once bundle. Optional `expiry="YYYY-MM-DD"` slice.
   `flow_oi` and `flow_live` need Alpha; the other six need Growth.
 - **Unusual-flow signals** (snake_case): `flow_signals` /
-  `flow_signals_summary` — scored, classified per-print signals
+  `flow_signals_summary`: scored, classified per-print signals
   (block/sweep, NBBO aggressor, opening/closing bias, intent) with a
   0-100 composite score, chain-context enrichment, and a net
   bullish/bearish + opening/closing premium roll-up. (Alpha+)
@@ -131,103 +198,103 @@ flow feed — 24 endpoints under `/v1/flow/*`:
   `flow_option_summary` / `flow_option_blocks` / `flow_option_history` /
   `flow_option_cumulative`, the `flow_stock_*` equivalents, and
   cross-symbol `flow_options_leaderboard` / `flow_options_outliers` /
-  `flow_stocks_leaderboard` / `flow_stocks_outliers` — per-trade prints,
+  `flow_stocks_leaderboard` / `flow_stocks_outliers`: per-trade prints,
   large blocks, per-minute buckets, cumulative net-flow series, and
   ranked leaderboards / outliers. (Alpha+)
 
-## Zero-DTE Flow — intraday, simulation-aware
+## Zero-DTE Flow: intraday, simulation-aware
 
 Live intraday view of today's 0DTE dealer-positioning landscape, computed
 on effective OI (settled + intraday simulator delta):
 
-- `flow_zero_dte_snapshot` — current live 0DTE shape (same as `zero_dte`
+- `flow_zero_dte_snapshot`: current live 0DTE shape (same as `zero_dte`
   plus a `flow_direction` block: amplifying / dampening / regime_flip). (Growth+)
-- `flow_zero_dte_series` — intraday time series of headline 0DTE metrics
+- `flow_zero_dte_series`: intraday time series of headline 0DTE metrics
   (net GEX/DEX, gamma flip, walls, magnet, pin score, ATM IV, charm) +
   cumulative dealer hedge-flow. `bar` ∈ 30s/1m/5m/15m. (Growth+)
-- `flow_zero_dte_hedge_flow` — estimated dealer hedge-flow time series,
+- `flow_zero_dte_hedge_flow`: estimated dealer hedge-flow time series,
   projectable to `all`/`calls`/`puts`. (Growth+)
-- `flow_zero_dte_heatmap` — per-strike intraday heatmap of gex/dex/vex/chex/
+- `flow_zero_dte_heatmap`: per-strike intraday heatmap of gex/dex/vex/chex/
   oi/signed_flow, raw or delta mode. (Alpha+)
-- `flow_zero_dte_strike_flow` — per-strike signed aggressor flow (delta-$,
+- `flow_zero_dte_strike_flow`: per-strike signed aggressor flow (delta-$,
   gamma-$, contract count per bar). (Alpha+)
-- `flow_dealer_premium` — full-tape Net Dealer Premium roll-up (VWAP-weighted). (Alpha+)
-- `flow_stock_bars` — multi-resolution OHLCV+flow bars (1s/1m/5m/15m/30m/1h/4h). (Alpha+)
+- `flow_dealer_premium`: full-tape Net Dealer Premium roll-up (VWAP-weighted). (Alpha+)
+- `flow_stock_bars`: multi-resolution OHLCV+flow bars (1s/1m/5m/15m/30m/1h/4h). (Alpha+)
 
-## Strategy Signals — uniform decision envelope
+## Strategy Signals: uniform decision envelope
 
 Ten decision-support endpoints under `/v1/strategies/*`, each scoring one
 trading idea 0-100, classifying a regime, and returning ranked tradeable
 structures (legs, credit/debit, breakevens, edge/liquidity scores) in the
 single shared `StrategyDecisionResponse` shape:
 
-- `strategy_flow_anomaly` — directional flow imbalance (Growth+)
-- `strategy_expiry_positioning` — OPEX pin / iron fly (Basic+)
-- `strategy_zero_dte` — same-day 0DTE range compression (Growth+, needs 0DTE)
-- `strategy_dealer_regime` — dealer gamma regime (Growth+)
-- `strategy_vol_carry` — VRP carry / short vol (Alpha+)
-- `strategy_yield_enhancement` — covered call / cash-secured put (Growth+)
-- `strategy_surface_anomaly` — rich/cheap wings vs SVI fit (Alpha+)
-- `strategy_skew` — skew richness (Growth+)
-- `strategy_term_structure` — IV term-structure slope (Growth+)
-- `strategy_tail_pricing` — tail (deep-wing) pricing richness (Growth+)
+- `strategy_flow_anomaly`: directional flow imbalance (Growth+)
+- `strategy_expiry_positioning`: OPEX pin / iron fly (Basic+)
+- `strategy_zero_dte`: same-day 0DTE range compression (Growth+, needs 0DTE)
+- `strategy_dealer_regime`: dealer gamma regime (Growth+)
+- `strategy_vol_carry`: VRP carry / short vol (Alpha+)
+- `strategy_yield_enhancement`: covered call / cash-secured put (Growth+)
+- `strategy_surface_anomaly`: rich/cheap wings vs SVI fit (Alpha+)
+- `strategy_skew`: skew richness (Growth+)
+- `strategy_term_structure`: IV term-structure slope (Growth+)
+- `strategy_tail_pricing`: tail (deep-wing) pricing richness (Growth+)
 
 ## Earnings Analytics
 
 Event-driven volatility analytics under `/v1/earnings/*`:
 
-- `earnings_calendar` — forward earnings calendar (Growth+)
-- `earnings_expected_move` — implied-move decomposition: earnings jump vs
+- `earnings_calendar`: forward earnings calendar (Growth+)
+- `earnings_expected_move`: implied-move decomposition: earnings jump vs
   baseline diffusion from the pre/post-event SVI term structure (Growth+)
-- `earnings_history` — past events: EPS/revenue surprises, implied-vs-actual
+- `earnings_history`: past events: EPS/revenue surprises, implied-vs-actual
   moves, realized IV crush (Growth+)
-- `earnings_iv_crush` — expected IV crush + historical crush distribution (Growth+)
-- `earnings_vrp` — earnings VRP richness assessment (Alpha+)
-- `earnings_dealer_positioning` — dealer walls / GEX buckets / charm into the event (Alpha+)
-- `earnings_strategies` — strategy-suitability scores for the event (Alpha+)
-- `earnings_screener` — cross-sectional earnings screener: vrp_richest /
+- `earnings_iv_crush`: expected IV crush + historical crush distribution (Growth+)
+- `earnings_vrp`: earnings VRP richness assessment (Alpha+)
+- `earnings_dealer_positioning`: dealer walls / GEX buckets / charm into the event (Alpha+)
+- `earnings_strategies`: strategy-suitability scores for the event (Alpha+)
+- `earnings_screener`: cross-sectional earnings screener: vrp_richest /
   cheapest_move / highest_crush / importance (Alpha+)
 
-## Structures — pure-math, multi-leg (POST)
+## Structures: pure-math, multi-leg (POST)
 
-Deterministic functions of the legs you supply — no market-data lookup:
+Deterministic functions of the legs you supply, no market-data lookup:
 
-- `structure_pnl` — at-expiry P&L curve, breakevens, max profit/loss (Basic+)
-- `structure_greeks` — aggregate Black-Scholes greeks across a multi-leg
+- `structure_pnl`: at-expiry P&L curve, breakevens, max profit/loss (Basic+)
+- `structure_greeks`: aggregate Black-Scholes greeks across a multi-leg
   position; each leg carries its own expiry + implied vol so calendars and
   diagonals aggregate correctly (Basic+)
 
 ## Volatility, dispersion & macro (additional)
 
-- `surface_svi` — live SVI params (a, b, ρ, m, σ) per expiry slice (Alpha+)
-- `exposure_sheet` — unified per-strike GEX/DEX/VEX/CHEX/DAG + Line-in-the-Sand
+- `surface_svi`: live SVI params (a, b, ρ, m, σ) per expiry slice (Alpha+)
+- `exposure_sheet`: unified per-strike GEX/DEX/VEX/CHEX/DAG + Line-in-the-Sand
   + gamma peaks + OPEX flags (Growth+)
-- `exposure_term_structure` — exposure by DTE bucket and per expiry (Growth+)
-- `exposure_basket` — weighted cross-symbol exposure aggregate (Growth+)
-- `exposure_oi_diff` — day-over-day open-interest deltas, top-N (Growth+)
-- `expiry_impact` - Compares the current SPY or QQQ gamma distribution with the same captured inputs after excluding one expiry. Requires Growth or higher.
-- `strike_dependency` - Attributes the gamma at one exact observed SPY or QQQ strike to its expiries: does the level depend on a single maturity? Requires Growth or higher.
-- `liquidity` — per-expiry execution score, bid-ask spreads, OI depth (Growth+)
-- `skew_term` — 25-delta skew + risk-reversal term structure (Growth+)
-- `spot_vol_correlation` — spot-vol correlation 20d/60d (Growth+)
-- `dispersion` — implied-vs-realized correlation between an index and a basket
+- `exposure_term_structure`: exposure by DTE bucket and per expiry (Growth+)
+- `exposure_basket`: weighted cross-symbol exposure aggregate (Growth+)
+- `exposure_oi_diff`: day-over-day open-interest deltas, top-N (Growth+)
+- `expiry_impact`: Compares the current SPY or QQQ gamma distribution with the same captured inputs after excluding one expiry. Requires Growth or higher.
+- `strike_dependency`: Attributes the gamma at one exact observed SPY or QQQ strike to its expiries: does the level depend on a single maturity? Requires Growth or higher.
+- `liquidity`: per-expiry execution score, bid-ask spreads, OI depth (Growth+)
+- `skew_term`: 25-delta skew + risk-reversal term structure (Growth+)
+- `spot_vol_correlation`: spot-vol correlation 20d/60d (Growth+)
+- `dispersion`: implied-vs-realized correlation between an index and a basket
   (correlation premium, per-constituent contribution) for dispersion / vol-arb (Alpha+)
-- `expected_move` — straddle-implied expected move per expiry (Basic+)
-- `realized_volatility` — range-based realized vol estimators (close-to-close,
+- `expected_move`: straddle-implied expected move per expiry (Basic+)
+- `realized_volatility`: range-based realized vol estimators (close-to-close,
   Parkinson, Garman-Klass, Rogers-Satchell, Yang-Zhang) over 10/20/30-day
   windows (Alpha+)
-- `volatility_forecast` — conditional vol forecasts (EWMA λ=0.94, HAR-RV,
+- `volatility_forecast`: conditional vol forecasts (EWMA λ=0.94, HAR-RV,
   GARCH(1,1) MLE); optional `dist` = student_t (default) | gaussian (Alpha+)
-- `vrp_history` — daily VRP time series for charting/backtesting (Alpha+)
-- `vix_state` — over/under-vixing regime (VIX vs SPX 20d realized vol) (Growth+)
-- `universe` — curated tier-1/tier-2 symbol directory (Public)
-- `screener_fields` — every screener-referenceable field + type (Growth+)
+- `vrp_history`: daily VRP time series for charting/backtesting (Alpha+)
+- `vix_state`: over/under-vixing regime (VIX vs SPX 20d realized vol) (Growth+)
+- `universe`: curated tier-1/tier-2 symbol directory (Public)
+- `screener_fields`: every screener-referenceable field + type (Growth+)
 
 ## Typed responses
 
 Every endpoint listed above has a corresponding `TypedDict` model in
 `flashalpha.types`. At runtime each response is a plain `dict`, so
-existing `result["field"]` code keeps working — type checkers and IDEs
+existing `result["field"]` code keeps working, and type checkers and IDEs
 just see the field shape and provide autocomplete.
 
 ```python

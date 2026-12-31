@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import re
 from decimal import Decimal
 from typing import TYPE_CHECKING, Any
 from urllib.parse import quote
@@ -110,9 +111,12 @@ if TYPE_CHECKING:
 
 BASE_URL = "https://lab.flashalpha.com"
 
+# The header values requests accepts: empty, or no leading whitespace and no line break.
+_HEADER_SAFE = re.compile(r"\S[^\r\n]*|")
+
 
 def _seg(s: str) -> str:
-    """URL-escape a single path segment (e.g. a ticker) — escapes / ? % etc."""
+    """URL-escape a single path segment (e.g. a ticker) - escapes / ? % etc."""
     return quote(s, safe="")
 
 
@@ -122,6 +126,32 @@ def _format_number(value: float | Decimal | str) -> str:
     Never scientific notation (``str(1e-07)`` is ``"1e-07"``) and never rounded.
     """
     return format(Decimal(str(value)), "f")
+
+
+def _retry_after(value: str | None) -> int | None:
+    """Seconds from a ``Retry-After`` header, or None when it is absent, not a number, or not positive."""
+    if value is None:
+        return None
+    try:
+        seconds = int(value)
+    except ValueError:
+        return None
+    return seconds if seconds > 0 else None
+
+
+class _KeySession(requests.Session):
+    """A session that drops ``X-Api-Key`` when a redirect leaves the host.
+
+    requests strips only the ``Authorization`` header on a redirect to another
+    host, so without this a redirect would carry the API key elsewhere.
+    """
+
+    def rebuild_auth(self, prepared_request, response):  # type: ignore[override]
+        if "X-Api-Key" in prepared_request.headers and self.should_strip_auth(
+            response.request.url, prepared_request.url
+        ):
+            del prepared_request.headers["X-Api-Key"]
+        super().rebuild_auth(prepared_request, response)
 
 
 class FlashAlpha:
@@ -138,10 +168,15 @@ class FlashAlpha:
     """
 
     def __init__(self, api_key: str, *, base_url: str = BASE_URL, timeout: float = 30):
+        if isinstance(api_key, str) and not _HEADER_SAFE.fullmatch(api_key):
+            # requests would quote the whole key in its InvalidHeader message.
+            raise ValueError(
+                "api_key has leading whitespace or a line break and cannot be sent as a header"
+            )
         self.api_key = api_key
         self.base_url = base_url.rstrip("/")
         self.timeout = timeout
-        self._session = requests.Session()
+        self._session = _KeySession()
         self._session.headers["X-Api-Key"] = api_key
 
     # ── internal ────────────────────────────────────────────────────
@@ -164,6 +199,9 @@ class FlashAlpha:
             body = resp.json()
         except ValueError:
             body = {"detail": resp.text}
+        if not isinstance(body, dict):
+            # An error body that is JSON but not an object still maps by status.
+            body = {"detail": resp.text}
 
         msg = body.get("message") or body.get("detail") or resp.text
 
@@ -184,7 +222,7 @@ class FlashAlpha:
                 msg,
                 status_code=429,
                 response=body,
-                retry_after=int(resp.headers.get("Retry-After", 0)) or None,
+                retry_after=_retry_after(resp.headers.get("Retry-After")),
             )
         if resp.status_code >= 500:
             raise ServerError(msg, status_code=resp.status_code, response=body)
@@ -225,7 +263,7 @@ class FlashAlpha:
         return self._get(f"/v1/surface/{_seg(symbol)}")
 
     def surface_svi(self, symbol: str) -> SurfaceSviResponse:
-        """Live SVI-fitted vol surface — calibrated (a, b, rho, m, sigma) per
+        """Live SVI-fitted vol surface - calibrated (a, b, rho, m, sigma) per
         expiry slice with ATM total variance and ATM IV. Requires Alpha+."""
         return self._get(f"/v1/surface/svi/{_seg(symbol)}")
 
@@ -317,14 +355,14 @@ class FlashAlpha:
     ) -> ZeroDteResponse:
         """Real-time 0DTE analytics: regime, expected move, pin risk, hedging, decay. Requires Growth+.
 
-        Returns a ``ZeroDteResponse`` (a ``TypedDict`` — runtime-equivalent to
+        Returns a ``ZeroDteResponse`` (a ``TypedDict`` - runtime-equivalent to
         ``dict``). Existing ``result["field"]`` access continues to work; new
         callers get autocomplete and type-checking on the documented fields.
 
         ``expiry`` (``"YYYY-MM-DD"``) targets a specific same-day-style expiry
         (1DTE / 2DTE / any expiry) via the same 0DTE selector; omit for today's
         same-day expiry. ``strike_range`` (0.001–0.10) bounds the per-strike
-        array only — aggregates always use the full chain.
+        array only - aggregates always use the full chain.
         """
         params: dict[str, Any] = {}
         if strike_range is not None:
@@ -366,7 +404,7 @@ class FlashAlpha:
         return self._get("/v1/exposure/basket", params)
 
     def exposure_oi_diff(self, symbol: str, *, top_n: int | None = None) -> ExposureOiDiffResponse:
-        """Day-over-day open-interest deltas — per-contract changes, top-N by
+        """Day-over-day open-interest deltas - per-contract changes, top-N by
         absolute magnitude, and call/put aggregate totals. Requires Growth+."""
         params: dict[str, Any] = {}
         if top_n is not None:
@@ -453,13 +491,13 @@ class FlashAlpha:
     # ── Macro / Universe ────────────────────────────────────────────
 
     def vix_state(self) -> VixStateResponse:
-        """Over/under-vixing regime label — spot VIX vs. SPX 20-day realized vol.
+        """Over/under-vixing regime label - spot VIX vs. SPX 20-day realized vol.
         Requires Growth+."""
         return self._get("/v1/macro/vix-state")
 
     def universe(self, *, sort: str | None = None, limit: int | None = None) -> UniverseResponse:
         """Curated tier-1 / tier-2 symbol directory (the screener universe).
-        Public — no auth required."""
+        Public - no auth required."""
         params: dict[str, Any] = {}
         if sort:
             params["sort"] = sort
@@ -467,7 +505,7 @@ class FlashAlpha:
             params["limit"] = limit
         return self._get("/v1/universe", params or None)
 
-    # ── Flow (live, simulation-aware) — requires the Alpha plan ──────
+    # ── Flow (live, simulation-aware) - requires the Alpha plan ──────
     #
     # Analytics endpoints (snake_case wire shape) fold today's intraday
     # trade tape into the settled book. All accept an optional
@@ -529,7 +567,7 @@ class FlashAlpha:
             params["expiry"] = expiry
         return self._get(f"/v1/flow/live/{_seg(symbol)}", params or None)
 
-    # Raw flow data (camelCase wire shape) — proxied trade tape.
+    # Raw flow data (camelCase wire shape) - proxied trade tape.
 
     def flow_option_recent(
         self, symbol: str, *, limit: int | None = None, expiry: str | None = None
@@ -975,25 +1013,25 @@ class FlashAlpha:
     # ── VRP (Variance Risk Premium) ─────────────────────────────────
 
     def vrp(self, symbol: str, *, date: str | None = None) -> VrpResponse:
-        """Variance risk premium analytics — the implied-vs-realized vol
+        """Variance risk premium analytics - the implied-vs-realized vol
         spread, conditioned on dealer gamma and vanna regime, with
         strategy scores for harvesting.
 
         Returns a nested payload. Key access paths:
 
-        - ``response["symbol"]``, ``response["underlying_price"]`` — top-level
+        - ``response["symbol"]``, ``response["underlying_price"]`` - top-level
         - ``response["vrp"]["z_score"]``, ``["percentile"]``,
-          ``["atm_iv"]``, ``["rv_20d"]``, ``["vrp_20d"]`` — core VRP metrics
+          ``["atm_iv"]``, ``["rv_20d"]``, ``["vrp_20d"]`` - core VRP metrics
         - ``response["directional"]["downside_vrp"]``,
-          ``["upside_vrp"]`` — directional skew (NOT ``put_vrp``/``call_vrp``)
+          ``["upside_vrp"]`` - directional skew (NOT ``put_vrp``/``call_vrp``)
         - ``response["gex_conditioned"]["harvest_score"]``,
-          ``["regime"]`` — gamma-regime conditioning
+          ``["regime"]`` - gamma-regime conditioning
         - ``response["regime"]["net_gex"]``, ``["gamma"]``,
-          ``["vrp_regime"]`` — regime snapshot
-        - ``response["strategy_scores"]`` — short_put_spread, short_strangle,
+          ``["vrp_regime"]`` - regime snapshot
+        - ``response["strategy_scores"]`` - short_put_spread, short_strangle,
           iron_condor, calendar_spread (0–100)
         - ``response["net_harvest_score"]``,
-          ``response["dealer_flow_risk"]`` — top-level composite scores
+          ``response["dealer_flow_risk"]`` - top-level composite scores
 
         Pass ``date="YYYY-MM-DD"`` to return the persisted VRP snapshot for that
         date instead of the live dashboard (``404`` if no snapshot exists).
@@ -1042,7 +1080,7 @@ class FlashAlpha:
         limit: int | None = None,
         offset: int | None = None,
     ) -> ScreenerResponse:
-        """Live options screener — filter/rank symbols by gamma exposure, VRP,
+        """Live options screener - filter/rank symbols by gamma exposure, VRP,
         volatility, greeks, and more.
 
         Computes results on demand from live market data.
@@ -1281,7 +1319,7 @@ class FlashAlpha:
         return self._get(f"/v1/earnings/iv-crush/{_seg(symbol)}")
 
     def earnings_vrp(self, symbol: str) -> EarningsVrpResponse:
-        """Earnings VRP — event-implied move vs realized actual-move history with
+        """Earnings VRP - event-implied move vs realized actual-move history with
         a richness assessment. Requires Alpha+."""
         return self._get(f"/v1/earnings/vrp/{_seg(symbol)}")
 

@@ -1,5 +1,25 @@
 # Changelog
 
+## 1.6.0 - 2026-12-31
+
+### Added
+- **`flashalpha` command line** (console script `flashalpha`, also `python -m flashalpha`), a gamma exposure (GEX) CLI on a Free key for single stocks such as AAPL:
+  - `flashalpha levels SYMBOL [--json]`: key levels from `GET /v1/exposure/levels/{symbol}`. Prints the symbol, underlying price and `as_of`, then call wall, put wall, gamma flip with `gamma_flip_status`, max positive and negative gamma, highest OI strike and 0DTE magnet. A null prints as `n/a`; a numeric flip whose status is not `available` prints as `<value> (unverified: <status>)`. No regime is derived from the flip.
+  - `flashalpha gex SYMBOL --expiration next|YYYY-MM-DD [--top N] [--json]`: GEX by strike for one expiry from `GET /v1/exposure/gex/{symbol}?expiration=`. `next` (the default) takes the earliest expiration from `GET /v1/options/{ticker}` strictly after today's date in New York, and exits 2 before any GEX request when there is none. Prints net GEX, the gamma flip with its status, `as_of`, and the N strikes (default 10) with the largest absolute net GEX, in strike order. `--expiry` is accepted as another name for `--expiration`.
+  - `--json` prints the raw API response. `flashalpha --version`.
+  - The key comes only from `FLASHALPHA_API_KEY` and is never printed. Exit codes: 0 success; 1 API or network error (`Authentication failed: check FLASHALPHA_API_KEY`, the plan the API names and `try_instead` for a 403, the API message for 404 and 429); 2 usage error, missing key, or no next expiration.
+- `flashalpha.cli` helpers: `main(argv=None) -> int`, `next_expiration(meta, now=None) -> str | None`, `next_expiry(expirations, today) -> str | None`, `format_gex(resp, expiry, top=10)`, `format_levels(resp)`.
+- Dependency `tzdata` on Windows only, for the New York date.
+
+### Changed
+- Package `authors` is the organisation only ("FlashAlpha").
+
+### Fixed
+- The client no longer sends the `X-Api-Key` header after a redirect to another host. It is kept only when the redirect stays on the same origin (host, scheme and port), or upgrades from `http` to `https` on the default ports, the same rule requests applies to `Authorization`.
+- `FlashAlpha(api_key)` raises `ValueError` with a fixed message for a key with leading whitespace or a line break, instead of a requests `InvalidHeader` error that quoted the key.
+- Quick Start: the next expiry is taken with `flashalpha.cli.next_expiration` (today's New York date, not the UTC date), and the examples read `gamma_flip_status` with `.get()`.
+- An error response whose body is JSON but not an object (for example a list) now raises the exception for its status instead of `AttributeError`, and a `Retry-After` header that is not a number of seconds gives `retry_after=None` instead of `ValueError`.
+
 ## 1.5.0 - 2026-11-19
 
 ### Added
@@ -40,33 +60,33 @@
 ## 1.1.0 - 2026-06-08
 
 ### Added
-- **Strategy Signals** — 10 decision-support endpoints returning a uniform
+- **Strategy Signals** - 10 decision-support endpoints returning a uniform
   `StrategyDecisionResponse` envelope (score, decision band, regime, ranked
   tradeable structures, metrics, risk flags): `strategy_flow_anomaly`,
   `strategy_expiry_positioning`, `strategy_zero_dte`, `strategy_dealer_regime`,
   `strategy_vol_carry`, `strategy_yield_enhancement`, `strategy_surface_anomaly`,
   `strategy_skew`, `strategy_term_structure`, `strategy_tail_pricing`.
-- **Earnings Analytics** — `earnings_calendar`, `earnings_expected_move`,
+- **Earnings Analytics** - `earnings_calendar`, `earnings_expected_move`,
   `earnings_history`, `earnings_iv_crush`, `earnings_vrp`,
   `earnings_dealer_positioning`, `earnings_strategies`, `earnings_screener`
   (event-implied move decomposition, IV crush distribution, earnings VRP
   richness, dealer positioning into the event, suitability scores).
-- **Structures** (pure-math, POST) — `structure_pnl` (at-expiry P&L curve,
+- **Structures** (pure-math, POST) - `structure_pnl` (at-expiry P&L curve,
   breakevens, max profit/loss) and `structure_greeks` (aggregate Black-Scholes
   greeks across multi-leg positions, per-leg expiry + IV).
-- **Zero-DTE Flow** — intraday, simulation-aware: `flow_zero_dte_snapshot`,
+- **Zero-DTE Flow** - intraday, simulation-aware: `flow_zero_dte_snapshot`,
   `flow_zero_dte_series`, `flow_zero_dte_hedge_flow`, `flow_zero_dte_heatmap`,
   `flow_zero_dte_strike_flow`, plus `flow_dealer_premium` (full-tape Net Dealer
   Premium) and `flow_stock_bars` (multi-resolution OHLCV+flow bars).
-- **Exposure (additional)** — `exposure_sheet` (unified per-strike
+- **Exposure (additional)** - `exposure_sheet` (unified per-strike
   GEX/DEX/VEX/CHEX/DAG + Line-in-the-Sand + gamma peaks + OPEX flags),
   `exposure_term_structure`, `exposure_basket` (weighted cross-symbol aggregate),
   `exposure_oi_diff` (day-over-day OI deltas).
-- **Volatility / vol-arb** — `surface_svi` (live SVI params per slice),
+- **Volatility / vol-arb** - `surface_svi` (live SVI params per slice),
   `liquidity`, `skew_term`, `spot_vol_correlation`, `dispersion`
   (implied-vs-realized correlation / dispersion trading), `expected_move`,
   `vrp_history`.
-- **Macro / reference** — `vix_state` (over/under-vixing regime),
+- **Macro / reference** - `vix_state` (over/under-vixing regime),
   `universe` (curated tier-1/tier-2 directory), `screener_fields`.
 - Response `TypedDict`s for every new endpoint family, all exported from the
   package root (`StrategyDecisionResponse`, the `Earnings*`, `Structure*`,
@@ -83,7 +103,7 @@
 ## 1.0.1 - 2026-05-21
 
 ### Added
-- `flow_signals(symbol, ...)` and `flow_signals_summary(symbol, ...)` —
+- `flow_signals(symbol, ...)` and `flow_signals_summary(symbol, ...)`:
   scored, classified unusual-flow feed for one underlying. Each notable
   print is coalesced into a signal (block/sweep, NBBO aggressor,
   opening/closing bias, intent), scored 0-100 with a transparent
@@ -98,7 +118,7 @@
 ## 1.0.0 - 2026-05-15
 
 ### Added
-- **Live Flow API tier** — typed models + client methods + LLM-discoverable docs
+- **Live Flow API tier** - typed models + client methods + LLM-discoverable docs
   for all 22 `/v1/flow/*` endpoints (analytics: levels, pin-risk, summary, oi,
   gex, dex, dealer-risk, live; raw flow: option/stock recent, summary, blocks,
   history, cumulative, leaderboards, outliers). Flow gex/dex reuse the existing
@@ -106,17 +126,17 @@
 - Per-endpoint live integration tests for every Flow endpoint.
 
 ### Changed / Breaking
-- `SurfaceResponse.slices_used` is now `int` (a slice count), was `List[str]` —
+- `SurfaceResponse.slices_used` is now `int` (a slice count), was `List[str]`;
   corrected to match the API.
-- Removed `exposure_history()` — the `/v1/exposure/history` endpoint does not exist.
+- Removed `exposure_history()` - the `/v1/exposure/history` endpoint does not exist.
 
 ### Added (prior 0.4.0-rc cycle)
-- `docs/api.md` — full endpoint reference, URL-prefix table, response schemas, and sample JSON for every endpoint
+- `docs/api.md` - full endpoint reference, URL-prefix table, response schemas, and sample JSON for every endpoint
 - 17 integration regression tests (`tests/test_integration.py`) guarding against response-shape and URL-pattern regressions reported by Alpha users:
   - Nested VRP response (`vrp.z_score`, `gex_conditioned.harvest_score`, `regime.net_gex`, `directional.*`)
   - `exposure_summary` nesting (`exposures.net_gex`)
   - VRP directional field names (`downside_vrp`/`upside_vrp`, not `put_vrp`/`call_vrp`)
-  - URL-prefix mix — `/stockquote`, `/optionquote`, `/historical/*` without `/v1/`; everything else with
+  - URL-prefix mix - `/stockquote`, `/optionquote`, `/historical/*` without `/v1/`; everything else with
   - `/v1/stock/{sym}/summary` canonical vs `/v1/summary/{sym}` 404
   - Canonical `POST /v1/screener` + `/v1/screener/live` deprecation
   - `/v1/vrp/{sym}` REST endpoint (until `vrp()` method ships)
@@ -124,7 +144,7 @@
 ## 0.3.2 (2026-04-07)
 
 ### Added
-- `max_pain()` — max pain analysis with dealer alignment overlay, pain curve, OI breakdown, expected move context, pin probability, and multi-expiry calendar (Growth+)
+- `max_pain()` - max pain analysis with dealer alignment overlay, pain curve, OI breakdown, expected move context, pin probability, and multi-expiry calendar (Growth+)
 
 ## 0.3.1 (2026-04-02)
 
@@ -134,16 +154,16 @@
 ## 0.3.0 (2026-03-30)
 
 ### Added
-- `screener()` — live options screener. Filter/rank symbols by gamma exposure, VRP, volatility, greeks, harvest scores, and custom formulas. Growth: 10-symbol universe, up to 10 rows. Alpha: ~250 symbols, up to 50 rows, formulas, and harvest/dealer-flow-risk scores.
+- `screener()` - live options screener. Filter/rank symbols by gamma exposure, VRP, volatility, greeks, harvest scores, and custom formulas. Growth: 10-symbol universe, up to 10 rows. Alpha: ~250 symbols, up to 50 rows, formulas, and harvest/dealer-flow-risk scores.
 - Recursive filter trees (leaf + `and`/`or` groups), cascading filters via `expiries.*` / `strikes.*` / `contracts.*` prefixes, multi-sort, pagination, inline and named formulas, `select=["*"]` for the full flat object.
 - Unit + integration test coverage for screener filter tree, operators, formulas, and tier gating.
 
 ## 0.2.0 (2026-03-26)
 
 ### Added
-- `zero_dte()` — real-time 0DTE analytics (regime, pin risk, expected move, hedging, decay)
-- `exposure_history()` — daily exposure snapshots for trend analysis
-- `adv_volatility()` — advanced volatility analytics (SVI parameters, variance surface, arbitrage detection, greeks surfaces, variance swap pricing)
+- `zero_dte()` - real-time 0DTE analytics (regime, pin risk, expected move, hedging, decay)
+- `exposure_history()` - daily exposure snapshots for trend analysis
+- `adv_volatility()` - advanced volatility analytics (SVI parameters, variance surface, arbitrage detection, greeks surfaces, variance swap pricing)
 - Comprehensive method reference table in README
 - SEO-optimized keywords in PyPI metadata
 

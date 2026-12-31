@@ -1,4 +1,4 @@
-"""FlashAlpha Python SDK — options exposure analytics API."""
+"""FlashAlpha Python SDK: options exposure analytics API (GEX, key levels, Greeks), plus the ``flashalpha`` CLI."""
 
 from .client import FlashAlpha
 from .exceptions import (
@@ -291,7 +291,7 @@ from .types import (
     VrpHistoryResponse,
 )
 
-__version__ = "1.5.0"
+__version__ = "1.6.0"
 __all__ = [
     "DataAsOf",
     "FlashAlpha",

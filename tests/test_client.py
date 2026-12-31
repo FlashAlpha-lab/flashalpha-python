@@ -1,4 +1,4 @@
-"""Unit tests for the FlashAlpha client — all API calls are mocked."""
+"""Unit tests for the FlashAlpha client. All API calls are mocked."""
 
 import json
 from decimal import Decimal
@@ -26,6 +26,27 @@ BASE = "https://lab.flashalpha.com"
 @pytest.fixture
 def fa():
     return FlashAlpha("test-key")
+
+
+# ── The key stays on FlashAlpha's host ──────────────────────────────
+
+
+@responses.activate
+def test_redirect_to_another_host_drops_the_api_key(fa):
+    responses.get(f"{BASE}/v1/account", status=302, headers={"Location": "https://other.example.test/landing"})
+    responses.get("https://other.example.test/landing", json={"ok": True})
+    fa.account()
+    assert len(responses.calls) == 2
+    assert responses.calls[0].request.headers.get("X-Api-Key") == "test-key"
+    assert "X-Api-Key" not in responses.calls[1].request.headers
+
+
+@responses.activate
+def test_redirect_on_the_same_host_keeps_the_api_key(fa):
+    responses.get(f"{BASE}/v1/account", status=302, headers={"Location": f"{BASE}/v1/account/"})
+    responses.get(f"{BASE}/v1/account/", json={"ok": True})
+    fa.account()
+    assert responses.calls[1].request.headers.get("X-Api-Key") == "test-key"
 
 
 # ── Error handling ──────────────────────────────────────────────────
@@ -70,6 +91,35 @@ def test_429_raises_rate_limit_error(fa):
     with pytest.raises(RateLimitError) as exc_info:
         fa.stock_quote("SPY")
     assert exc_info.value.retry_after == 60
+
+
+@responses.activate
+def test_429_with_a_date_retry_after_still_raises_rate_limit_error(fa):
+    responses.get(
+        f"{BASE}/stockquote/SPY",
+        json={"message": "Quota exceeded."},
+        status=429,
+        headers={"Retry-After": "Wed, 06 Jan 2027 00:00:00 GMT"},
+    )
+    with pytest.raises(RateLimitError) as exc_info:
+        fa.stock_quote("SPY")
+    assert exc_info.value.retry_after is None
+
+
+@responses.activate
+def test_429_with_a_negative_retry_after_gives_none(fa):
+    responses.get(f"{BASE}/stockquote/SPY", json={"message": "Quota exceeded."}, status=429,
+                  headers={"Retry-After": "-5"})
+    with pytest.raises(RateLimitError) as exc_info:
+        fa.stock_quote("SPY")
+    assert exc_info.value.retry_after is None
+
+
+@responses.activate
+def test_error_body_that_is_a_json_array_maps_by_status(fa):
+    responses.get(f"{BASE}/stockquote/SPY", json=["forbidden"], status=403)
+    with pytest.raises(TierRestrictedError):
+        fa.stock_quote("SPY")
 
 
 @responses.activate
