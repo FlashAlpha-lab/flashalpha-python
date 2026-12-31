@@ -127,6 +127,42 @@ listed expiration after today. Python helpers in `flashalpha.cli`: `main(argv=No
 `next_expiry(expirations, today)`, `format_gex(resp, expiry, top=10)`, `format_levels(resp)`.
 Docs: https://flashalpha.com/docs
 
+## Options data as pandas DataFrames (options chain pandas, GEX dataframe)
+
+`pip install "flashalpha[pandas]"` adds two methods. pandas is imported only when they are
+called, so `import flashalpha` works without it; without pandas they raise
+`ImportError: pandas is required: pip install "flashalpha[pandas]"`.
+
+```python
+from flashalpha.cli import next_expiration
+
+expiry = next_expiration(client.options("AAPL"))     # Free: first listed expiry after today
+if expiry is None:
+    raise SystemExit("No AAPL expiration is listed after today")
+df = client.gex_frame("AAPL", expiration=expiry)      # Free: GEX by strike, indexed by strike
+print(df.head(), df.attrs["gamma_flip_status"])
+```
+
+With a Growth or higher key (a Free key gets `403 tier_restricted`):
+
+```python
+chain = client.option_chain_frame("AAPL", expiry=expiry)  # Growth+: one row per contract
+```
+
+- `gex_frame(symbol, *, expiration=None, min_oi=None)`: `GET /v1/exposure/gex/{symbol}`. Index
+  `strike` (float, ascending). Columns: `call_gex`, `put_gex`, `net_gex`, `call_oi`, `put_oi`,
+  `call_volume`, `put_volume`, `call_oi_change`, `put_oi_change` (float64, missing = NaN).
+  `df.attrs`: `symbol`, `underlying_price`, `as_of`, `expiration`, `gamma_flip`,
+  `gamma_flip_status`, `net_gex`, `net_gex_label`. `gamma_flip` is a certified level only when
+  `gamma_flip_status` is `available`. Free for one expiry after today on stocks; Growth for the full chain.
+- `option_chain_frame(symbol, *, expiry=None, strike=None, option_type=None)`:
+  `GET /optionquote/{ticker}`, Growth+. Columns: `underlying`, `type` ("C"/"P"), `expiry`
+  (datetime64), `strike`, `bid`, `ask`, `mid`, `bid_size`, `ask_size`, `implied_vol`, `delta`,
+  `gamma`, `theta`, `vega`, `rho`, `vanna`, `charm`, `svi_vol`, `open_interest`, `volume`,
+  `last_update` (UTC). Sorted by expiry, strike, type. `svi_vol` needs Alpha (NaN below it).
+- Also as functions: `flashalpha.frames.gex_frame(client, symbol, ...)` and
+  `flashalpha.frames.option_chain_frame(client, symbol, ...)`.
+
 ETFs, indexes and the calls below need a paid plan:
 
 ```python
@@ -322,7 +358,7 @@ plan, ETFs and indexes (SPY, QQQ, SPX) need Basic, and CME futures (ES=F) need G
 data below Growth. When a plan is too low, the API returns `403 tier_restricted`.
 
 - **No key**: `surface`, `universe`, `health`. Also `stock_summary`, which then returns the previous session's snapshot.
-- **Free** (5 requests a day, delayed data, about 250 tracked symbols): `exposure_levels`, `stock_quote`, `stock_summary`, `greeks`, `iv`, `options`, `tickers`, `symbols`, `account`, and `gex` for one listed expiry after today.
+- **Free** (5 requests a day, delayed data, about 250 tracked symbols): `exposure_levels`, `stock_quote`, `stock_summary`, `greeks`, `iv`, `options`, `tickers`, `symbols`, `account`, and `gex` / `gex_frame` for one listed expiry after today.
 - **Basic** (250 a day, live data): adds ETFs and indexes, `dex`, `vex`, `chex`, `max_pain`, `expected_move`, `structure_pnl`, `structure_greeks`, `strategy_expiry_positioning`.
 - **Growth** (10,000 a day): adds full-chain `gex` (no expiry needed), same-day expiries, CME futures, `screener` (up to 50 symbols) and the Historical API for the last 12 months (historical requests count toward the daily limit).
   - Exposure: `exposure_summary`, `narrative`, `zero_dte`, `exposure_sheet`, `exposure_term_structure`, `exposure_basket`, `exposure_oi_diff`, `expiry_impact`, `strike_dependency`.
@@ -330,7 +366,7 @@ data below Growth. When a plan is too low, the API returns `403 tier_restricted`
   - Flow: `flow_levels`, `flow_pin_risk`, `flow_summary`, `flow_gex`, `flow_dex`, `flow_dealer_risk`, `flow_zero_dte_snapshot`, `flow_zero_dte_series`, `flow_zero_dte_hedge_flow`.
   - Strategies: `sell_window`, `strategy_flow_anomaly`, `strategy_zero_dte`, `strategy_dealer_regime`, `strategy_yield_enhancement`, `strategy_skew`, `strategy_term_structure`, `strategy_tail_pricing`.
   - Earnings: `earnings_calendar`, `earnings_expected_move`, `earnings_history`, `earnings_iv_crush`.
-  - Other: `option_quote`, `kelly`, `screener_fields`.
+  - Other: `option_quote`, `option_chain_frame`, `kelly`, `screener_fields`.
 - **Alpha** (no daily limit): adds `screener` up to 300 symbols with formulas, and the full Historical API archive since 2017.
   - Volatility: `vrp`, `vrp_history`, `adv_volatility`, `surface_svi`, `realized_volatility`, `volatility_forecast`, `dispersion`.
   - Flow: `flow_oi`, `flow_live`, `flow_signals`, `flow_signals_summary`, `flow_dealer_premium`, `flow_stock_bars`, `flow_zero_dte_heatmap`, `flow_zero_dte_strike_flow`, and the trade tape (`flow_option_*`, `flow_options_*`, `flow_stock_*`, `flow_stocks_*`).

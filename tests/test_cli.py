@@ -491,7 +491,7 @@ def test_version_matches_the_package(capsys):
     code, out, _ = run(["--version"], capsys)
     assert code == 0
     assert out.strip() == f"flashalpha {flashalpha.__version__}"
-    assert flashalpha.__version__ == "1.6.0"
+    assert flashalpha.__version__ == "1.7.0"
 
 
 def test_no_command_prints_help(fake, capsys):

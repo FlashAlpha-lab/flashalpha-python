@@ -4,7 +4,7 @@ build-backend = "hatchling.build"
 
 [project]
 name = "flashalpha"
-version = "1.6.0"
+version = "1.7.0"
 description = "Python SDK and command line tool for the FlashAlpha options analytics API - live options screener, gamma exposure (GEX), key levels, VRP, delta, vanna, charm, greeks, 0DTE analytics, volatility surfaces, the sell-window sell-or-skip call for option sellers, and more."
 readme = "README.md"
 license = "MIT"
@@ -53,6 +53,10 @@ keywords = [
     "gex cli",
     "gamma exposure command line",
     "call wall put wall",
+    "options chain pandas",
+    "options chain dataframe",
+    "gex dataframe",
+    "greeks dataframe",
 ]
 classifiers = [
     "Development Status :: 3 - Alpha",
@@ -85,6 +89,7 @@ Issues = "https://github.com/FlashAlpha-lab/flashalpha-python/issues"
 
 [project.optional-dependencies]
 dev = ["pytest>=7.0", "pytest-cov", "responses>=0.23"]
+pandas = ["pandas>=1.5"]
 
 [tool.hatch.build.targets.wheel]
 packages = ["src/flashalpha"]

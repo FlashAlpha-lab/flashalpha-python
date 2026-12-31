@@ -19,6 +19,8 @@ from .exceptions import (
 )
 
 if TYPE_CHECKING:
+    import pandas
+
     from .types import (
         AccountResponse,
         AdvVolatilityResponse,
@@ -258,6 +260,27 @@ class FlashAlpha:
             params["type"] = type
         return self._get(f"/optionquote/{_seg(ticker)}", params or None)
 
+    def option_chain_frame(
+        self,
+        symbol: str,
+        *,
+        expiry: str | None = None,
+        strike: float | None = None,
+        option_type: str | None = None,
+    ) -> pandas.DataFrame:
+        """Options chain with quotes, implied volatility and Greeks as a pandas DataFrame.
+
+        Same request as :meth:`option_quote` (``GET /optionquote/{ticker}``), one
+        row per contract. Plan: Growth or higher; ``svi_vol`` needs Alpha and is
+        NaN below it. Needs ``pip install "flashalpha[pandas]"``. See
+        :func:`flashalpha.frames.option_chain_frame` for the columns.
+        """
+        from .frames import option_chain_frame
+
+        return option_chain_frame(
+            self, symbol, expiry=expiry, strike=strike, option_type=option_type
+        )
+
     def surface(self, symbol: str) -> SurfaceResponse:
         """Volatility surface grid (public, no auth required)."""
         return self._get(f"/v1/surface/{_seg(symbol)}")
@@ -312,6 +335,20 @@ class FlashAlpha:
         if min_oi is not None:
             params["min_oi"] = min_oi
         return self._get(f"/v1/exposure/gex/{_seg(symbol)}", params or None)
+
+    def gex_frame(
+        self, symbol: str, *, expiration: str | None = None, min_oi: int | None = None
+    ) -> pandas.DataFrame:
+        """Gamma exposure (GEX) by strike as a pandas DataFrame, indexed by strike.
+
+        Same request as :meth:`gex` (``GET /v1/exposure/gex/{symbol}``). Plan: Free
+        for single stocks such as AAPL with one expiry after today; Growth for the
+        full chain (no ``expiration``). Needs ``pip install "flashalpha[pandas]"``.
+        See :func:`flashalpha.frames.gex_frame` for the columns and ``df.attrs``.
+        """
+        from .frames import gex_frame
+
+        return gex_frame(self, symbol, expiration=expiration, min_oi=min_oi)
 
     def dex(self, symbol: str, *, expiration: str | None = None) -> DexResponse:
         """Delta exposure by strike."""
@@ -1054,7 +1091,7 @@ class FlashAlpha:
     def max_pain(self, symbol: str, *, expiration: str | None = None) -> MaxPainResponse:
         """Max pain analysis with dealer alignment overlay, pain curve, OI
         breakdown, expected move context, pin probability, and multi-expiry
-        calendar. Requires Growth+.
+        calendar. Requires Basic+.
 
         Parameters
         ----------

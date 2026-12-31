@@ -15,15 +15,15 @@ Open an issue on [GitHub](https://github.com/FlashAlpha-lab/flashalpha-python/is
 ```bash
 git clone https://github.com/FlashAlpha-lab/flashalpha-python.git
 cd flashalpha-python
-pip install -e ".[dev]"
+pip install -e ".[dev,pandas]"
 pytest tests/test_client.py -v
 ```
 
 ## Running Tests
 
-Unit tests (no API key needed):
+Unit tests (no API key needed; `tests/test_frames.py` needs the `pandas` extra):
 ```bash
-pytest tests/test_client.py -v
+pytest tests/test_client.py tests/test_quickstart.py tests/test_cli.py tests/test_frames.py -v
 ```
 
 Integration tests (requires API key):

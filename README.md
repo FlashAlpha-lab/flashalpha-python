@@ -5,7 +5,7 @@
 [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](https://opensource.org/licenses/MIT)
 [![CI](https://github.com/FlashAlpha-lab/flashalpha-python/actions/workflows/ci.yml/badge.svg)](https://github.com/FlashAlpha-lab/flashalpha-python/actions/workflows/ci.yml)
 
-Python client for the [FlashAlpha options analytics API](https://flashalpha.com/?utm_source=github&utm_medium=readme&utm_campaign=repo-flashalpha-python&utm_content=intro). Access a **live options screener** (filter/rank symbols by gamma exposure, VRP, IV, greeks, harvest scores, and custom formulas), real-time gamma exposure (GEX), delta exposure (DEX), vanna exposure (VEX), charm exposure (CHEX), 0DTE analytics, Black-Scholes greeks, implied volatility, volatility surfaces, dealer positioning, Kelly criterion sizing, and more, from Python or from the `flashalpha` command line (a GEX CLI: gamma exposure command line for key levels such as the call wall, put wall and gamma flip).
+Python client for the [FlashAlpha options analytics API](https://flashalpha.com/?utm_source=github&utm_medium=readme&utm_campaign=repo-flashalpha-python&utm_content=intro). Access a **live options screener** (filter/rank symbols by gamma exposure, VRP, IV, greeks, harvest scores, and custom formulas), real-time gamma exposure (GEX), delta exposure (DEX), vanna exposure (VEX), charm exposure (CHEX), 0DTE analytics, Black-Scholes greeks, implied volatility, volatility surfaces, dealer positioning, Kelly criterion sizing, GEX by strike and the options chain with Greeks as pandas DataFrames, and more, from Python or from the `flashalpha` command line (a GEX CLI: gamma exposure command line for key levels such as the call wall, put wall and gamma flip).
 
 > 🔑 **[Get a free API key at flashalpha.com →](https://flashalpha.com/?utm_source=github&utm_medium=readme&utm_campaign=repo-flashalpha-python&utm_content=intro)** · 📚 [API documentation](https://flashalpha.com/docs/lab-api-overview?utm_source=github&utm_medium=readme&utm_campaign=repo-flashalpha-python&utm_content=intro) · 💹 [FlashAlpha options analytics API](https://flashalpha.com/?utm_source=github&utm_medium=readme&utm_campaign=repo-flashalpha-python&utm_content=intro)
 
@@ -157,6 +157,73 @@ As of:            2026-12-11T15:30:00Z
 The Free plan has 5 requests a day. A same-day expiry and full-chain GEX (no expiry filter) need Growth, and ETFs such as SPY, and index symbols, need Basic or higher.
 
 The key is read only from `FLASHALPHA_API_KEY`. There is no `--api-key` flag, and the key is never printed. Exit codes: `0` success; `1` API or network error, with one line on stderr (`Authentication failed: check FLASHALPHA_API_KEY` for a 401, the plan the API names and its `try_instead` hint for a 403, the API message for 404 and 429); `2` usage error, missing key (`Set FLASHALPHA_API_KEY (get a free key at https://flashalpha.com)`), or no listed expiration after today for `--expiration next`. Docs: [flashalpha.com/docs](https://flashalpha.com/docs).
+
+## Options data as pandas DataFrames
+
+`fa.gex_frame()` returns gamma exposure (GEX) by strike as a pandas DataFrame, and `fa.option_chain_frame()` returns the options chain with bid/ask, implied volatility and Greeks as a DataFrame: one call each, ready for filtering, plotting or joining. Install the optional pandas extra:
+
+```bash
+pip install "flashalpha[pandas]"
+```
+
+GEX by strike on a Free key:
+
+```python
+from flashalpha import FlashAlpha
+from flashalpha.cli import next_expiration
+
+fa = FlashAlpha("YOUR_API_KEY")  # a Free key covers stocks such as AAPL, one expiry after today
+
+expiry = next_expiration(fa.options("AAPL"))  # first AAPL expiry after today (New York date)
+if expiry is None:
+    raise SystemExit("No AAPL expiration is listed after today")
+
+df = fa.gex_frame("AAPL", expiration=expiry)  # one row per strike, indexed by strike
+print(df.head())
+print(df.attrs["gamma_flip"], df.attrs["gamma_flip_status"])
+```
+
+> Sample data: synthetic values, not market data. Your key prints the same layout.
+
+```text
+          call_gex     put_gex  ...  call_oi_change  put_oi_change
+strike                          ...
+240.0    9100000.0 -30400000.0  ...           120.0          -60.0
+242.5   24600000.0 -41800000.0  ...           210.0          -90.0
+245.0   38200000.0 -51700000.0  ...           350.0         -120.0
+247.5   57900000.0 -49300000.0  ...           610.0           75.0
+250.0   96400000.0 -42100000.0  ...          1210.0           40.0
+
+[5 rows x 9 columns]
+246.5 available
+```
+
+- Columns, in order: `call_gex`, `put_gex`, `net_gex`, `call_oi`, `put_oi`, `call_volume`, `put_volume`, `call_oi_change`, `put_oi_change`. All are float64 and a missing field is `NaN`. The index is `strike` (float), sorted ascending. GEX values are dollars per 1% move in the underlying.
+- `df.attrs` holds `symbol`, `underlying_price`, `as_of`, `expiration` (the argument), `gamma_flip`, `gamma_flip_status`, `net_gex` and `net_gex_label`.
+- `gamma_flip` is a certified level only when `gamma_flip_status` is `"available"`. With any other status it is an unverified number or `None`.
+- Same request as `fa.gex()`: `GET /v1/exposure/gex/{symbol}?expiration=` (1 request, 2 with `fa.options()`). Full-chain GEX (no `expiration`) needs Growth.
+
+**Growth plan:** the options chain with quotes and Greeks, one row per contract.
+
+```python
+chain = fa.option_chain_frame("AAPL", expiry=expiry)  # Growth+
+print(chain[["type", "expiry", "strike", "bid", "ask", "implied_vol", "delta", "gamma", "svi_vol"]])
+```
+
+> Sample data: synthetic values, not market data.
+
+```text
+  type     expiry  strike   bid   ask  implied_vol  delta  gamma  svi_vol
+0    C 2026-12-18   250.0  4.10  4.30        0.241   0.52  0.031      NaN
+1    P 2026-12-18   250.0  3.95  4.15        0.247  -0.48  0.031      NaN
+2    C 2026-12-18   255.0  2.05  2.20        0.236   0.31  0.026      NaN
+```
+
+- Columns, in order: `underlying`, `type` (`"C"` or `"P"`), `expiry` (datetime64), `strike`, `bid`, `ask`, `mid`, `bid_size`, `ask_size`, `implied_vol`, `delta`, `gamma`, `theta`, `vega`, `rho`, `vanna`, `charm`, `svi_vol`, `open_interest`, `volume`, `last_update` (UTC datetime64). Rows are sorted by expiry, strike and type.
+- `svi_vol` (SVI-smoothed implied volatility) needs the Alpha plan. Below Alpha it is null, so the column is `NaN`. A null `implied_vol` also stays `NaN`.
+- Same request as `fa.option_quote()`: `GET /optionquote/{ticker}`. Filter the frame call with `expiry=`, `strike=` and `option_type=` (`"C"` or `"P"`), for example `fa.option_chain_frame("AAPL", expiry=expiry, option_type="C")`; it sends them as the `expiry`, `strike` and `type` query parameters. With all three it returns one contract, and the frame has one row.
+
+The functions also live in `flashalpha.frames` (`gex_frame(fa, "AAPL", expiration=...)`, `option_chain_frame(fa, "AAPL", ...)`). pandas is imported only when you call them, so `import flashalpha` works without pandas. Without it they raise `ImportError: pandas is required: pip install "flashalpha[pandas]"`. Docs: [flashalpha.com/docs](https://flashalpha.com/docs).
 
 ## sell-window: should you sell options today?
 
@@ -525,6 +592,7 @@ Get your API key at **[flashalpha.com](https://flashalpha.com/?utm_source=github
 | Method | Endpoint | Plan |
 |--------|----------|------|
 | `fa.gex(symbol, expiration="YYYY-MM-DD")` | Gamma exposure by strike for one expiry (full chain without `expiration` needs Growth) | Free+ |
+| `fa.gex_frame(symbol, expiration="YYYY-MM-DD")` | GEX by strike as a pandas DataFrame (`flashalpha[pandas]`; full chain without `expiration` needs Growth) | Free+ |
 | `fa.dex(symbol)` | Delta exposure by strike | Basic+ |
 | `fa.vex(symbol)` | Vanna exposure by strike | Basic+ |
 | `fa.chex(symbol)` | Charm exposure by strike | Basic+ |
@@ -534,6 +602,7 @@ Get your API key at **[flashalpha.com](https://flashalpha.com/?utm_source=github
 | `fa.zero_dte(symbol)` | 0DTE analytics (regime, pin risk, decay) | Growth+ |
 | `fa.stock_quote(ticker)` | Live stock quote | Free+ |
 | `fa.option_quote(ticker)` | Option quotes with greeks | Growth+ |
+| `fa.option_chain_frame(symbol, expiry=...)` | Options chain with quotes and Greeks as a pandas DataFrame (`flashalpha[pandas]`; `svi_vol` needs Alpha) | Growth+ |
 | `fa.stock_summary(symbol)` | Comprehensive stock summary | Public/Free+ |
 | `fa.surface(symbol)` | Volatility surface grid | Public |
 | `fa.historical_stock_quote(ticker)` | Historical stock quotes | Growth+ |

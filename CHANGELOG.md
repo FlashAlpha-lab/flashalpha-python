@@ -1,5 +1,17 @@
 # Changelog
 
+## 1.7.0 - 2026-12-31
+
+### Added
+- **Options data as pandas DataFrames**, an optional extra: `pip install "flashalpha[pandas]"` (`pandas>=1.5`).
+  - `fa.gex_frame(symbol, *, expiration=None, min_oi=None)`: gamma exposure (GEX) by strike from `GET /v1/exposure/gex/{symbol}`, one row per strike, indexed by `strike` (float, ascending). Columns `call_gex`, `put_gex`, `net_gex`, `call_oi`, `put_oi`, `call_volume`, `put_volume`, `call_oi_change`, `put_oi_change` (float64, a missing field is NaN). `df.attrs` holds `symbol`, `underlying_price`, `as_of`, `expiration`, `gamma_flip`, `gamma_flip_status`, `net_gex` and `net_gex_label`. Free for one listed expiry after today on single stocks such as AAPL; Growth for the full chain.
+  - `fa.option_chain_frame(symbol, *, expiry=None, strike=None, option_type=None)`: the options chain with quotes, implied volatility and Greeks from `GET /optionquote/{ticker}`, one row per contract, for both the list and the single-contract response. `type` is normalised to `"C"`/`"P"`, `expiry` is datetime64, `last_update` is UTC datetime64, `bidSize`/`askSize` become `bid_size`/`ask_size`, sorted by expiry, strike and type. Growth or higher; `svi_vol` needs Alpha and is NaN below it.
+  - The same functions as `flashalpha.frames.gex_frame(client, ...)` and `flashalpha.frames.option_chain_frame(client, ...)`. They are not exported from the package root: pandas is imported only when they are called, so `import flashalpha` works without pandas, and without it they raise `ImportError` with the install hint before sending a request.
+- Keywords: "options chain pandas", "options chain dataframe", "gex dataframe", "greeks dataframe".
+
+### Fixed
+- `max_pain` docstring: it requires Basic or higher, not Growth.
+
 ## 1.6.0 - 2026-12-31
 
 ### Added
