@@ -45,6 +45,7 @@ from zoneinfo import ZoneInfoNotFoundError
 
 import requests
 
+from .cli import SYMBOL_PATTERN as _CLI_SYMBOL_PATTERN
 from .cli import _largest, _parse_date, _plain, _redact, _redact_json, next_expiration
 from .client import FlashAlpha
 from .exceptions import (
@@ -69,7 +70,8 @@ _RANK = {tier: i for i, tier in enumerate(TIERS)}
 ToolFormat = Literal["openai", "openai_responses", "anthropic"]
 Tier = Literal["free", "basic", "growth"]
 
-SYMBOL_PATTERN = r"^[A-Za-z0-9.^=-]{1,12}$"
+# The same symbol check as the ``quote`` and ``expirations`` commands of ``flashalpha.cli``.
+SYMBOL_PATTERN = _CLI_SYMBOL_PATTERN
 _SYMBOL = re.compile(SYMBOL_PATTERN)
 DATE_PATTERN = r"^\d{4}-\d{2}-\d{2}$"
 NEXT = "next"

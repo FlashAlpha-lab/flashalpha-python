@@ -61,8 +61,9 @@ else:
 ## Command line (options CLI for GEX and key levels)
 
 `pip install flashalpha` also installs a `flashalpha` command (or `python -m flashalpha`): a
-gamma exposure command line (GEX CLI) for the call wall, put wall, gamma flip and GEX by strike.
-The key is read only from `FLASHALPHA_API_KEY`; there is no key flag.
+gamma exposure command line (GEX CLI) for the call wall, put wall, gamma flip and GEX by strike,
+a stock quote CLI (`flashalpha quote`), and a command to list option expirations
+(`flashalpha expirations`). The key is read only from `FLASHALPHA_API_KEY`; there is no key flag.
 
 ```bash
 pip install flashalpha
@@ -123,6 +124,58 @@ listed expiration after today. Python helpers in `flashalpha.cli`: `main(argv=No
 `next_expiration(meta, now=None) -> str | None` (meta is `FlashAlpha.options(...)`),
 `next_expiry(expirations, today)`, `format_gex(resp, expiry, top=10)`, `format_levels(resp)`.
 Docs: https://flashalpha.com/docs
+
+### Stock quote CLI and list option expirations (Free)
+
+```bash
+flashalpha quote AAPL            # Free, 1 request
+flashalpha expirations AAPL      # Free, 1 request
+```
+
+Output below is Sample data (synthetic round numbers and dates, not market data; `expirations`
+run on 2026-12-11, New York date).
+
+```text
+$ flashalpha quote AAPL
+Symbol:      AAPL
+Bid:         250.00
+Ask:         250.10
+Mid:         250.05
+Spread:      0.10
+Last update: 2026-12-11T15:30:00Z
+Note: lastPrice equals mid on this path; it is not a last-trade price. Outside trading hours the quote can be from an earlier session.
+```
+
+```text
+$ flashalpha expirations AAPL
+Symbol:          AAPL
+Next expiration: 2026-12-18
+
+12 expirations listed, earliest first:
+2026-12-11    40 strikes
+2026-12-18    40 strikes
+2027-01-15    60 strikes
+2027-02-19    60 strikes
+2027-03-19    80 strikes
+2027-04-16    60 strikes
+2027-05-21    60 strikes
+2027-06-17    80 strikes
+2027-09-17    80 strikes
+2027-12-17   100 strikes
+... 2 more (use --all)
+```
+
+- `quote SYMBOL [--json]`: `GET /stockquote/{ticker}`. Prints `ticker`, `bid`, `ask`, `mid`, the
+  spread (`ask` minus `bid`, `n/a` when a side is null) and `lastUpdate`, then the note above.
+  `--json` prints the API object as returned, `endpoint_version` and `data_as_of` included.
+- `expirations SYMBOL [--all] [--json]`: `GET /v1/options/{ticker}`. `Next expiration` is the
+  earliest listed expiry strictly after today's New York date (what `gex --expiration next` uses),
+  or `none after today`. Then up to 10 expirations ascending with their strike counts, and
+  `... N more (use --all)`; `--all` lists every one. No expiration listed: `No expirations listed
+  for SYMBOL`, exit 1.
+- A SYMBOL must be 1 to 12 letters, digits or `. ^ = -`; anything else exits 2 before any request.
+  Helpers in `flashalpha.cli`: `format_quote(payload) -> list[str]`,
+  `format_expirations(payload, today, show_all=False) -> list[str]`.
 
 ### More commands: Black-Scholes Greeks CLI, IV, account, max pain command line, options flow CLI
 

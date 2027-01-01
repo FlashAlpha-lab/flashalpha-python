@@ -1,5 +1,17 @@
 # Changelog
 
+## 1.10.0 - 2027-01-01
+
+### Added
+- Two Free-plan `flashalpha` command line subcommands, matching the `quote` and `expirations` commands of flashalpha-go 1.8.0. Each uses 1 request. The existing commands (levels, gex, greeks, iv, account, maxpain, flow) keep their arguments, output and exit codes.
+  - `flashalpha quote SYMBOL [--json]`: a stock quote CLI on `GET /stockquote/{ticker}` (`client.stock_quote()`). It prints the symbol, bid, ask, mid, the spread (ask minus bid, `n/a` when a side is null) and `lastUpdate`, then the note `lastPrice equals mid on this path; it is not a last-trade price. Outside trading hours the quote can be from an earlier session.` `--json` prints the API object as returned, `endpoint_version` and `data_as_of` included.
+  - `flashalpha expirations SYMBOL [--all] [--json]`: lists option expirations from `GET /v1/options/{ticker}` (`client.options()`). It prints `Next expiration:` (the first listed expiry after today's New York date, as `next_expiration` picks it, or `none after today`), then up to 10 expirations in ascending order with their strike counts and `... N more (use --all)`. `--all` lists every one. An empty or missing expirations list prints `No expirations listed for SYMBOL` and exits 1.
+  - For both, a SYMBOL that is empty, holds a space or does not match `SYMBOL_PATTERN` (1 to 12 letters, digits or `. ^ = -`, with at least one letter or digit) exits 2 before any request, without echoing the value. A 401 prints `Authentication failed: check FLASHALPHA_API_KEY`; a 403 names the plan (the API's, else Basic, or Growth for a `=F` futures symbol) and the API's `try_instead` when it sends one (a `/v1/` path, or `/stockquote/` for `quote`; any other value, such as a full URL, is not printed). The key is masked in everything printed.
+- `flashalpha.cli.format_quote(payload) -> list[str]` and `flashalpha.cli.format_expirations(payload, today, show_all=False) -> list[str]`, pure helpers with no network. `flashalpha.cli.SYMBOL_PATTERN`; `flashalpha.ai.SYMBOL_PATTERN` is now the same object, with the same value as before.
+- README.md and llms.txt: a "Stock quote and option expirations (Free)" part of the Command line section with Sample data output.
+- tests/test_cli.py (offline, Sample data): unsorted expirations print sorted, a frozen New York clock at 23:30 ET picks the following date, the `... more` line and `--all`, a null bid, `--json` pass-through of the envelope, bad symbols with no request, key-free 401 and 403 messages, over a fake client and over HTTP with `responses`.
+- Keywords: "stock quote cli", "stock quote command line", "option expirations", "list option expirations", "options chain expirations".
+
 ## 1.9.0 - 2027-01-01
 
 ### Added

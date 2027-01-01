@@ -7,6 +7,9 @@ Usage::
     flashalpha gex AAPL --expiration next          # GEX by strike for the next expiry
     flashalpha gex AAPL --expiration 2027-01-15 --top 5
     flashalpha levels AAPL --json                  # the API response as JSON
+    flashalpha quote AAPL                          # stock quote: bid, ask, mid, spread
+    flashalpha expirations AAPL                    # listed option expirations, next one first
+    flashalpha expirations AAPL --all              # every listed expiration
     flashalpha greeks --spot 100 --strike 105 --dte 30 --sigma 0.25   # Black-Scholes Greeks
     flashalpha iv --spot 100 --strike 105 --dte 30 --price 2.5        # implied volatility
     flashalpha account                             # plan and today's request quota
@@ -15,11 +18,13 @@ Usage::
     flashalpha flow AAPL --summary                 # flow direction and live GEX (Growth plan)
     flashalpha --version
 
-Plans: ``levels``, ``gex``, ``greeks``, ``iv`` and ``account`` run on a Free
-key (``levels`` and ``gex`` for single stocks such as AAPL). ``maxpain`` needs
-Basic, ``flow`` needs Alpha and ``flow --summary`` needs Growth.
+Plans: ``levels``, ``gex``, ``quote``, ``expirations``, ``greeks``, ``iv`` and
+``account`` run on a Free key (the commands with a SYMBOL for single stocks
+such as AAPL). ``maxpain`` needs Basic, ``flow`` needs Alpha and
+``flow --summary`` needs Growth.
 
-Requests: ``levels`` (``GET /v1/exposure/levels/{symbol}``), ``greeks``
+Requests: ``levels`` (``GET /v1/exposure/levels/{symbol}``), ``quote``
+(``GET /stockquote/{ticker}``), ``expirations`` (``GET /v1/options/{ticker}``), ``greeks``
 (``GET /v1/pricing/greeks``), ``iv`` (``GET /v1/pricing/iv``), ``account``
 (``GET /v1/account``), ``maxpain`` (``GET /v1/maxpain/{symbol}``), ``flow``
 (``GET /v1/flow/signals/{symbol}``) and ``flow --summary``
@@ -32,9 +37,10 @@ with surrounding whitespace removed. There is no ``--api-key`` flag, and the key
 is removed from every message before it is printed. ``account`` never prints
 the account's ``email`` or ``user_id``, not even with ``--json``.
 
-Exit codes: 0 success, 1 API or network error (401, 403, 404, 422, 429, ...),
-2 usage error (including a number out of range, before any request), missing
-key, or no listed expiry after today.
+Exit codes: 0 success, 1 API or network error (401, 403, 404, 422, 429, ...)
+or no expiration listed at all for ``expirations``, 2 usage error (including a
+number out of range or a malformed SYMBOL, before any request), missing key, or
+no listed expiry after today for ``gex --expiration next``.
 
 Docs: https://flashalpha.com/docs
 """
@@ -68,6 +74,8 @@ __all__ = [
     "next_expiry",
     "format_gex",
     "format_levels",
+    "format_quote",
+    "format_expirations",
     "format_greeks",
     "format_iv",
     "format_account",
@@ -92,12 +100,25 @@ MISSING_KEY_TEXT = f"Set {ENV_KEY} (get a free key at {SIGNUP_URL})"
 AUTH_FAILED_TEXT = f"Authentication failed: check {ENV_KEY}"
 IV_422_TEXT = "error: the API could not determine IV: the price is outside the arbitrage-free range (422)"
 NO_SIGNALS_TEXT = "No signals in the window."
+# What the stock quote fields mean on GET /stockquote/{ticker}; ``quote`` prints it under the numbers.
+QUOTE_NOTE = (
+    "Note: lastPrice equals mid on this path; it is not a last-trade price. "
+    "Outside trading hours the quote can be from an earlier session."
+)
 
-COMMANDS = ("account", "flow", "gex", "greeks", "iv", "levels", "maxpain")
+COMMANDS = ("account", "expirations", "flow", "gex", "greeks", "iv", "levels", "maxpain", "quote")
+
+# A SYMBOL that ``quote`` and ``expirations`` accept: 1 to 12 letters, digits or . ^ = -
+# (AAPL, BRK.B, ^SPX, ES=F). ``flashalpha.ai`` validates tool arguments with the same pattern.
+SYMBOL_PATTERN = r"^[A-Za-z0-9.^=-]{1,12}$"
+_SYMBOL = re.compile(SYMBOL_PATTERN)
+BAD_SYMBOL_TEXT = "error: SYMBOL must be 1 to 12 letters, digits or . ^ = - (e.g. AAPL)"
 
 # Rows of ``max_pain_by_expiration`` that ``maxpain`` prints, and the signals ``flow`` asks for.
 MAX_PAIN_ROWS = 5
 FLOW_LIMIT = 10
+# Expirations that ``expirations`` lists without --all.
+EXPIRATION_ROWS = 10
 
 # Account fields that identify a person: never printed, not even with --json.
 _PRIVATE_ACCOUNT_FIELDS = frozenset({"email", "user_id"})
@@ -601,6 +622,143 @@ def format_flow_summary(resp: dict) -> str:
     ]))
 
 
+def _finite(value: Any) -> bool:
+    return _is_number(value) and math.isfinite(value)
+
+
+def _quote_price(value: Any) -> str:
+    """A quote price with 2 to 4 decimals; ``n/a`` for null, text, non-finite or other non-number values."""
+    return _num(value) if _finite(value) else NULL_TEXT
+
+
+def _spread(bid: Any, ask: Any) -> str:
+    """``ask - bid``; ``n/a`` when either side is null or not a number."""
+    if not (_finite(bid) and _finite(ask)):
+        return NULL_TEXT
+    return _num(round(ask - bid, 6))
+
+
+def format_quote(payload: dict) -> list[str]:
+    """Text lines for a ``GET /stockquote/{ticker}`` response (``FlashAlpha.stock_quote``).
+
+    One line each for the symbol (``ticker``), ``bid``, ``ask``, ``mid``, the
+    spread (``ask`` minus ``bid``, ``n/a`` when a side is null) and
+    ``lastUpdate`` (the quote timestamp), then a note: ``lastPrice`` equals
+    ``mid`` on this path and is not a last-trade price, and outside trading
+    hours the quote can be from an earlier session. ``lastPrice`` itself is not
+    printed; ``--json`` shows the whole response. Null values print as ``n/a``.
+
+    Sample data::
+
+        Symbol:      AAPL
+        Bid:         250.00
+        Ask:         250.10
+        Mid:         250.05
+        Spread:      0.10
+        Last update: 2026-12-11T15:30:00Z
+        Note: lastPrice equals mid on this path; ...
+    """
+    if not isinstance(payload, dict):
+        payload = {}
+    symbol = _plain(payload.get("ticker"), 40) or _plain(payload.get("symbol"), 40) or NULL_TEXT
+    bid, ask = payload.get("bid"), payload.get("ask")
+    lines = _lines([
+        ("Symbol", symbol),
+        ("Bid", _quote_price(bid)),
+        ("Ask", _quote_price(ask)),
+        ("Mid", _quote_price(payload.get("mid"))),
+        ("Spread", _spread(bid, ask)),
+        ("Last update", _plain(payload.get("lastUpdate"), 80) or NULL_TEXT),
+    ])
+    lines.append(QUOTE_NOTE)
+    return lines
+
+
+def _listed_expirations(payload: Any) -> list[tuple[str, Any]]:
+    """``(expiration, strikes)`` of every row with a real ``yyyy-MM-dd`` date, earliest first."""
+    rows = payload.get("expirations") if isinstance(payload, dict) else payload
+    if not isinstance(rows, (list, tuple)):
+        return []
+    listed = []
+    for row in rows:
+        value = row.get("expiration") if isinstance(row, dict) else row
+        if _parse_date(value) is None:
+            continue
+        listed.append((value, row.get("strikes") if isinstance(row, dict) else None))
+    return sorted(listed, key=lambda item: item[0])
+
+
+def _strike_count(strikes: Any) -> str:
+    """``  42 strikes``: the number of listed strikes, right-aligned; ``n/a`` when there is no list."""
+    if not isinstance(strikes, (list, tuple)):
+        return f"{NULL_TEXT:>4} strikes"
+    return f"{len(strikes):>4} {'strike' if len(strikes) == 1 else 'strikes'}"
+
+
+def format_expirations(payload: dict, today: Any, show_all: bool = False) -> list[str]:
+    """Text lines for a ``GET /v1/options/{ticker}`` response (``FlashAlpha.options``).
+
+    Parameters
+    ----------
+    payload : dict
+        The option chain metadata: ``expirations`` rows with an ``expiration``
+        date (``yyyy-MM-dd``) and the ``strikes`` listed for it, in any order.
+    today : str, date or datetime
+        Today's New York date as ``yyyy-MM-dd`` or a ``date``, or a moment as a
+        ``datetime`` (read in New York by ``next_expiration``; a naive one is
+        UTC). The command line passes the current time.
+    show_all : bool
+        List every expiration. By default the first 10 are listed, then a line
+        ``... N more (use --all)``.
+
+    Returns
+    -------
+    list of str
+        ``Symbol:``, then ``Next expiration:`` with the earliest listed expiry
+        strictly after today's New York date (as ``next_expiration`` picks it,
+        so a same-day expiry is skipped) or ``none after today``, then the
+        listed expirations in ascending order, each with its strike count.
+        Rows without a real date are left out. With none left, the single line
+        ``No expirations listed for <symbol>``.
+    """
+    symbol = (_plain(payload.get("symbol"), 40) if isinstance(payload, dict) else None) or NULL_TEXT
+    listed = _listed_expirations(payload)
+    if not listed:
+        return [f"No expirations listed for {symbol}"]
+    dates = [value for value, _ in listed]
+    if isinstance(today, str):
+        nxt = next_expiry(dates, today)
+    elif hasattr(today, "astimezone"):  # a datetime: the moment whose New York date counts
+        nxt = next_expiration(dates, today)
+    elif isinstance(today, date):
+        nxt = next_expiry(dates, today.isoformat())
+    else:
+        raise TypeError("today must be a yyyy-MM-dd string, a date or a datetime")
+    lines = _lines([("Symbol", symbol), ("Next expiration", nxt or "none after today")])
+    lines.append("")
+    noun = "expiration" if len(listed) == 1 else "expirations"
+    lines.append(f"{len(listed)} {noun} listed, earliest first:")
+    shown = listed if show_all else listed[:EXPIRATION_ROWS]
+    lines.extend(f"{value}  {_strike_count(strikes)}" for value, strikes in shown)
+    if len(listed) > len(shown):
+        lines.append(f"... {len(listed) - len(shown)} more (use --all)")
+    return lines
+
+
+def _symbol_arg(text: Any) -> str | None:
+    """``text`` as an upper-case SYMBOL, or None when it does not match ``SYMBOL_PATTERN``.
+
+    Surrounding whitespace is removed; a space inside, an empty value or one
+    without a letter or digit ("." or "..") is rejected.
+    """
+    if not isinstance(text, str):
+        return None
+    value = text.strip()
+    if not _SYMBOL.fullmatch(value) or not any(ch.isalnum() for ch in value):
+        return None
+    return value.upper()
+
+
 # ── command line ────────────────────────────────────────────────────
 
 
@@ -713,8 +871,8 @@ def _parser() -> argparse.ArgumentParser:
         prog="flashalpha",
         description=(
             "Options analytics from the FlashAlpha API: gamma exposure (GEX) and key levels "
-            "(call wall, put wall, gamma flip), Black-Scholes Greeks, implied volatility and "
-            "your account quota on a Free key; max pain on the Basic plan; the unusual options "
+            "(call wall, put wall, gamma flip), stock quotes, listed option expirations, "
+            "Black-Scholes Greeks, implied volatility and your account quota on a Free key; max pain on the Basic plan; the unusual options "
             "flow feed on the Alpha plan (flow --summary on Growth). "
             f"Set {ENV_KEY} to your API key (free key at {SIGNUP_URL})."
         ),
@@ -752,6 +910,35 @@ def _parser() -> argparse.ArgumentParser:
     )
     levels.add_argument("symbol", help="underlying symbol, e.g. AAPL")
     levels.add_argument("--json", action="store_true", help="print the raw API response as JSON")
+
+    quote = sub.add_parser(
+        "quote",
+        help="stock quote: bid, ask, mid and spread (Free)",
+        description=(
+            "Latest stock quote from GET /stockquote/{ticker}: bid, ask, mid, the spread (ask "
+            "minus bid) and the quote time. lastPrice equals mid on this path; it is not a "
+            "last-trade price. 1 request. Free for single stocks such as AAPL; ETFs and "
+            "indexes need Basic."
+        ),
+    )
+    quote.add_argument("symbol", help="stock symbol, e.g. AAPL")
+    quote.add_argument("--json", action="store_true",
+                       help="print the API response as JSON, endpoint_version and data_as_of included")
+
+    expirations = sub.add_parser(
+        "expirations",
+        help="listed option expirations and the next one (Free)",
+        description=(
+            "Listed option expirations from GET /v1/options/{ticker}, earliest first, with the "
+            "strike count of each, and the next expiration: the first listed expiry after "
+            "today's New York date, the one the Free gex command can use. 1 request. Free for "
+            "single stocks such as AAPL; ETFs and indexes need Basic."
+        ),
+    )
+    expirations.add_argument("symbol", help="underlying symbol, e.g. AAPL")
+    expirations.add_argument("--all", action="store_true",
+                             help=f"list every expiration (default: the first {EXPIRATION_ROWS})")
+    expirations.add_argument("--json", action="store_true", help="print the API response as JSON")
 
     def contract(cmd: argparse.ArgumentParser, last: str, metavar: str, last_help: str) -> None:
         cmd.add_argument("--spot", type=_positive_arg, required=True, metavar="S",
@@ -896,10 +1083,14 @@ def _plain(value: Any, limit: int = 200) -> str | None:
 
 
 def _try_instead(exc: TierRestrictedError) -> str | None:
-    """The ``try_instead`` path of a Free-plan 403, when it is a plain API path."""
+    """The ``try_instead`` path of a Free-plan 403, when it is a plain API path.
+
+    The same call on a Free single stock: a ``/v1/`` path, or ``/stockquote/``
+    for ``quote``. Anything else (a full URL, another host) is left out.
+    """
     body = exc.response if isinstance(exc.response, dict) else {}
     hint = _plain(body.get("try_instead"))
-    return hint if hint and hint.startswith("/v1/") else None
+    return hint if hint and hint.startswith(("/v1/", "/stockquote/")) else None
 
 
 def _tier_message(exc: TierRestrictedError, plan: str | None = None) -> str:
@@ -923,6 +1114,11 @@ def _command_plan(args: argparse.Namespace) -> str | None:
         return "Basic"
     if args.command == "flow":
         return "Growth" if args.summary else "Alpha"
+    if args.command in ("quote", "expirations"):
+        # Free endpoints: a 403 comes from the symbol. Futures (=F) need Growth;
+        # ETFs and indexes need Basic. The API's own required_plan wins.
+        symbol = _symbol_arg(args.symbol) or ""
+        return "Growth" if symbol.endswith("=F") else "Basic"
     return None
 
 
@@ -954,10 +1150,33 @@ def _run_contract(args: argparse.Namespace, client: FlashAlpha, out: TextIO, err
     return _emit(client.iv(price=args.price, **common), args, format_iv, out, err, key)
 
 
+def _run_expirations(
+    args: argparse.Namespace, client: FlashAlpha, symbol: str, out: TextIO, err: TextIO, key: str
+) -> int:
+    """``expirations``: 1 request. No listed expiration at all exits 1, also with ``--json``."""
+    meta = client.options(symbol)
+    if _unexpected(meta, err):
+        return EXIT_ERROR
+    meta = _redact_json(meta, key)
+    if args.json:
+        print(_json_text(meta, key), file=out)
+    if not _listed_expirations(meta):
+        _print(err, f"No expirations listed for {symbol}", key)
+        return EXIT_ERROR
+    if not args.json:
+        lines = format_expirations(meta, datetime.now(timezone.utc), show_all=args.all)
+        _print(out, "\n".join(lines), key)
+    return EXIT_OK
+
+
 def _run(args: argparse.Namespace, client: FlashAlpha, out: TextIO, err: TextIO, key: str = "") -> int:
     if args.command in ("greeks", "iv", "account"):
         return _run_contract(args, client, out, err, key)
     symbol = args.symbol.strip().upper()
+    if args.command == "quote":
+        return _emit(client.stock_quote(symbol), args, lambda r: "\n".join(format_quote(r)), out, err, key)
+    if args.command == "expirations":
+        return _run_expirations(args, client, symbol, out, err, key)
     if args.command == "maxpain":
         resp = client.max_pain(symbol, expiration=args.expiration)
         return _emit(resp, args, format_max_pain, out, err, key)
@@ -1013,10 +1232,12 @@ def main(argv: list[str] | None = None) -> int:
     """Run the ``flashalpha`` command line and return its exit code.
 
     ``argv`` defaults to ``sys.argv[1:]``. Commands: ``levels``, ``gex``,
-    ``greeks``, ``iv``, ``account`` (Free), ``maxpain`` (Basic), ``flow``
-    (Alpha; ``flow --summary`` Growth). Exit codes: 0 success, 1 API or
-    network error (a 403 names the plan the command needs), 2 usage error
-    (including a number out of range, before any request), missing
+    ``quote``, ``expirations``, ``greeks``, ``iv``, ``account`` (Free),
+    ``maxpain`` (Basic), ``flow`` (Alpha; ``flow --summary`` Growth). Exit
+    codes: 0 success, 1 API or network error (a 403 names the plan the
+    command needs) or no expiration listed for ``expirations``, 2 usage error
+    (including a number out of range or, for ``quote`` and ``expirations``, a
+    SYMBOL that does not match ``SYMBOL_PATTERN``, before any request), missing
     ``FLASHALPHA_API_KEY``, or no listed expiration after today for
     ``gex --expiration next``.
     """
@@ -1032,6 +1253,10 @@ def main(argv: list[str] | None = None) -> int:
     symbol = getattr(args, "symbol", None)
     if symbol is not None and not symbol.strip():
         print("error: SYMBOL must not be empty", file=err)
+        return EXIT_USAGE
+    if args.command in ("quote", "expirations") and _symbol_arg(symbol) is None:
+        # The rejected value is not echoed: a key pasted by mistake must not be printed.
+        print(BAD_SYMBOL_TEXT, file=err)
         return EXIT_USAGE
     if args.command == "flow" and args.summary and any(
         getattr(args, name) is not None for name in ("min_score", "structure", "window_minutes", "limit")

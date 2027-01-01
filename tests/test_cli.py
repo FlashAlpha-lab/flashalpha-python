@@ -187,6 +187,19 @@ SAMPLE_FLOW_SUMMARY = {
 }
 
 
+# Sample data: a synthetic stock quote with the response envelope every JSON answer carries.
+SAMPLE_QUOTE = {
+    "ticker": "AAPL",
+    "bid": 240.0,
+    "ask": 240.2,
+    "mid": 240.1,
+    "lastPrice": 240.1,
+    "lastUpdate": "2027-01-06T15:30:00Z",
+    "endpoint_version": "2030.01.01",
+    "data_as_of": {"node": "sample", "equity_feed": "2027-01-06T15:30:00Z", "oi_feed": None},
+}
+
+
 class FakeClient:
     """Stands in for ``FlashAlpha``: records calls, returns Sample data or raises."""
 
@@ -212,6 +225,9 @@ class FakeClient:
 
     def exposure_levels(self, symbol):
         return self._answer("exposure_levels", SAMPLE_LEVELS, symbol)
+
+    def stock_quote(self, ticker):
+        return self._answer("stock_quote", SAMPLE_QUOTE, ticker)
 
     def greeks(self, *, spot, strike, dte, sigma, type="call", r=None, q=None):
         return self._answer("greeks", SAMPLE_GREEKS, spot=spot, strike=strike, dte=dte, sigma=sigma,
@@ -614,7 +630,7 @@ def test_version_matches_the_package(capsys):
     code, out, _ = run(["--version"], capsys)
     assert code == 0
     assert out.strip() == f"flashalpha {flashalpha.__version__}"
-    assert flashalpha.__version__ == "1.9.0"
+    assert flashalpha.__version__ == "1.10.0"
 
 
 def test_no_command_prints_help(fake, capsys):
@@ -1455,7 +1471,7 @@ def test_command_help_names_the_plan(capsys, command, plan):
 def test_invalid_command_lists_all_commands(fake, capsys):
     code, _, err = run(["pain", "AAPL"], capsys)
     assert code == 2
-    assert "account, flow, gex, greeks, iv, levels, maxpain" in err
+    assert "account, expirations, flow, gex, greeks, iv, levels, maxpain, quote" in err
 
 
 # ── new commands over HTTP (real client, responses library, Sample data) ──
@@ -1734,3 +1750,376 @@ def test_child_with_unusable_key_exits_2_without_network():
     proc = _child(["levels", "AAPL"], _child_env(FLASHALPHA_API_KEY="fa_test_é"))
     assert proc.returncode == 2
     assert "fa_test_" not in proc.stdout + proc.stderr
+
+
+# ── quote and expirations (Free) ────────────────────────────────────
+
+
+def _many_expirations(count):
+    """Sample data: ``count`` synthetic weekly expirations after TODAY, listed latest first."""
+    days = [datetime(2027, 1, 7) + (datetime(2027, 1, 14) - datetime(2027, 1, 7)) * i for i in range(count)]
+    rows = [{"expiration": d.date().isoformat(), "strikes": [240.0, 245.0, 250.0]} for d in days]
+    return {"symbol": "AAPL", "expirations": list(reversed(rows)), "expiration_count": count}
+
+
+def _listed_dates(lines):
+    return [line.split()[0] for line in lines if line[:4].isdigit()]
+
+
+def test_format_quote_lines_and_note():
+    lines = cli.format_quote(SAMPLE_QUOTE)
+    assert lines == [
+        "Symbol:      AAPL",
+        "Bid:         240.00",
+        "Ask:         240.20",
+        "Mid:         240.10",
+        "Spread:      0.20",
+        "Last update: 2027-01-06T15:30:00Z",
+        cli.QUOTE_NOTE,
+    ]
+    assert cli.QUOTE_NOTE == (
+        "Note: lastPrice equals mid on this path; it is not a last-trade price. "
+        "Outside trading hours the quote can be from an earlier session."
+    )
+
+
+@pytest.mark.parametrize("side", ["bid", "ask"])
+def test_format_quote_null_side_prints_na_and_no_spread(side):
+    text = "\n".join(cli.format_quote(dict(SAMPLE_QUOTE, **{side: None})))
+    assert _value(text, side.capitalize()) == "n/a"
+    assert _value(text, "Spread") == "n/a"
+    assert _value(text, "Mid") == "240.10"
+
+
+def test_format_quote_unreadable_values_print_na():
+    lines = cli.format_quote({"ticker": "x" * 500, "bid": True, "ask": float("inf"), "lastUpdate": "a\nb"})
+    text = "\n".join(lines)
+    for label in ("Symbol", "Bid", "Ask", "Mid", "Spread", "Last update"):
+        assert _value(text, label) == "n/a"
+    assert cli.format_quote([])[-1] == cli.QUOTE_NOTE
+
+
+def test_format_quote_text_prices_print_na():
+    text = "\n".join(cli.format_quote(dict(SAMPLE_QUOTE, bid="unknown", mid="240.10")))
+    assert _value(text, "Bid") == "n/a"
+    assert _value(text, "Mid") == "n/a"
+    assert _value(text, "Spread") == "n/a"
+    assert _value(text, "Ask") == "240.20"
+
+
+def test_format_expirations_sorts_unsorted_dates_and_skips_today():
+    lines = cli.format_expirations(SAMPLE_CHAIN, TODAY)
+    assert _value("\n".join(lines), "Next expiration") == TOMORROW
+    assert _listed_dates(lines) == [YESTERDAY, TODAY, TOMORROW, NEXT_WEEK]
+    assert f"{TOMORROW}     4 strikes" in lines
+    assert "4 expirations listed, earliest first:" in lines
+    assert not any("more (use --all)" in line for line in lines)
+
+
+def test_format_expirations_accepts_a_date_or_a_moment():
+    from datetime import date
+
+    assert _value("\n".join(cli.format_expirations(SAMPLE_CHAIN, date(2027, 1, 6))), "Next expiration") == TOMORROW
+    # 23:30 in New York on TODAY is already TOMORROW in UTC; the New York date counts.
+    late = datetime(2027, 1, 7, 4, 30, tzinfo=timezone.utc)
+    assert _value("\n".join(cli.format_expirations(SAMPLE_CHAIN, late)), "Next expiration") == TOMORROW
+    with pytest.raises(TypeError):
+        cli.format_expirations(SAMPLE_CHAIN, 20270106)
+
+
+def test_format_expirations_more_than_ten_and_show_all():
+    meta = _many_expirations(13)
+    lines = cli.format_expirations(meta, TODAY)
+    assert len(_listed_dates(lines)) == 10
+    assert lines[-1] == "... 3 more (use --all)"
+    assert _listed_dates(lines) == sorted(_listed_dates(lines))
+    every = cli.format_expirations(meta, TODAY, show_all=True)
+    assert len(_listed_dates(every)) == 13
+    assert not any("more (use --all)" in line for line in every)
+    assert _listed_dates(every)[:10] == _listed_dates(lines)
+
+
+def test_format_expirations_exactly_ten_has_no_more_line():
+    lines = cli.format_expirations(_many_expirations(10), TODAY)
+    assert len(_listed_dates(lines)) == 10
+    assert not any("more" in line for line in lines)
+
+
+def test_format_expirations_none_after_today_and_malformed_rows():
+    meta = {"symbol": "AAPL", "expirations": [
+        {"expiration": TODAY, "strikes": [250.0]}, {"expiration": "2027-02-30"}, {"expiration": None},
+        {"expiration": YESTERDAY}, "not-a-row",
+    ]}
+    lines = cli.format_expirations(meta, TODAY)
+    assert _value("\n".join(lines), "Next expiration") == "none after today"
+    assert _listed_dates(lines) == [YESTERDAY, TODAY]
+    assert f"{TODAY}     1 strike" in lines
+    assert f"{YESTERDAY}   n/a strikes" in lines
+
+
+@pytest.mark.parametrize("meta", [{"symbol": "AAPL", "expirations": []}, {"symbol": "AAPL"},
+                                  {"symbol": "AAPL", "expirations": [{"expiration": "soon"}]}])
+def test_format_expirations_with_nothing_listed(meta):
+    assert cli.format_expirations(meta, TODAY) == ["No expirations listed for AAPL"]
+
+
+def test_quote_text(fake, capsys):
+    code, out, err = run(["quote", "aapl"], capsys)
+    assert code == 0, err
+    assert fake.instances[0].calls == [("stock_quote", ("AAPL",), {})]
+    assert out.splitlines() == cli.format_quote(SAMPLE_QUOTE)
+    assert err == ""
+
+
+def test_quote_json_passes_the_envelope_through(fake, capsys):
+    code, out, err = run(["quote", "AAPL", "--json"], capsys)
+    assert code == 0, err
+    assert json.loads(out) == SAMPLE_QUOTE
+
+
+def test_expirations_text_sorted_with_the_next_expiry(fake, capsys):
+    code, out, err = run(["expirations", "AAPL"], capsys)
+    assert code == 0, err
+    assert fake.instances[0].calls == [("options", ("AAPL",), {})]
+    lines = out.splitlines()
+    assert _value(out, "Next expiration") == TOMORROW
+    assert _listed_dates(lines) == [YESTERDAY, TODAY, TOMORROW, NEXT_WEEK]
+
+
+def test_expirations_at_new_york_2330_picks_the_following_date_not_today(fake, capsys, clock):
+    # 23:30 ET on TODAY (EST, UTC-5) is 04:30 UTC on TOMORROW.
+    clock(datetime(2027, 1, 7, 4, 30, tzinfo=timezone.utc))
+    code, out, err = run(["expirations", "AAPL"], capsys)
+    assert code == 0, err
+    assert _value(out, "Next expiration") == TOMORROW
+
+
+def test_expirations_more_line_and_all(fake, capsys, monkeypatch):
+    meta = _many_expirations(12)
+    monkeypatch.setattr(FakeClient, "options", lambda self, ticker: meta)
+    code, out, _ = run(["expirations", "AAPL"], capsys)
+    assert code == 0
+    assert out.splitlines()[-1] == "... 2 more (use --all)"
+    assert len(_listed_dates(out.splitlines())) == 10
+    code, out, _ = run(["expirations", "AAPL", "--all"], capsys)
+    assert code == 0
+    assert "more (use --all)" not in out
+    assert len(_listed_dates(out.splitlines())) == 12
+
+
+def test_expirations_json_passes_the_response_through(fake, capsys, monkeypatch):
+    meta = dict(SAMPLE_CHAIN, endpoint_version="2030.01.01", data_as_of={"node": "sample", "oi_feed": None})
+    monkeypatch.setattr(FakeClient, "options", lambda self, ticker: meta)
+    code, out, err = run(["expirations", "AAPL", "--json"], capsys)
+    assert code == 0, err
+    assert json.loads(out) == meta
+
+
+@pytest.mark.parametrize("meta", [{"symbol": "AAPL", "expirations": []}, {"symbol": "AAPL"}])
+@pytest.mark.parametrize("extra", [[], ["--json"], ["--all"]])
+def test_expirations_with_nothing_listed_exits_1(fake, capsys, monkeypatch, meta, extra):
+    monkeypatch.setattr(FakeClient, "options", lambda self, ticker: meta)
+    code, out, err = run(["expirations", "aapl"] + extra, capsys)
+    assert code == 1
+    assert err.strip() == "No expirations listed for AAPL"
+    if "--json" in extra:
+        assert json.loads(out) == meta
+    else:
+        assert out == ""
+
+
+@pytest.mark.parametrize("command", ["quote", "expirations"])
+@pytest.mark.parametrize("symbol", ["", "  ", "AA PL", "AAPL;", "..", "A" * 13, "AAPL/../x", SENTINEL_KEY, "ÄPFEL"])
+def test_bad_symbol_exits_2_before_any_request(fake, capsys, command, symbol):
+    code, out, err = run([command, symbol], capsys)
+    assert code == 2
+    assert "SYMBOL" in err
+    assert out == ""
+    assert fake.instances == []
+    assert SENTINEL_KEY not in err
+
+
+@pytest.mark.parametrize("symbol,sent", [(" aapl ", "AAPL"), ("BRK.B", "BRK.B"), ("es=f", "ES=F")])
+def test_good_symbols_are_sent_upper_case(fake, capsys, symbol, sent):
+    code, _, err = run(["quote", symbol], capsys)
+    assert code == 0, err
+    assert fake.instances[0].calls[0][1] == (sent,)
+
+
+def test_ai_uses_the_same_symbol_pattern():
+    from flashalpha import ai
+
+    assert ai.SYMBOL_PATTERN is cli.SYMBOL_PATTERN
+
+
+@pytest.mark.parametrize("argv", [["quote", "AAPL"], ["expirations", "AAPL"]])
+def test_quote_and_expirations_401_prints_no_key(fake, capsys, argv):
+    fake.raise_exc = AuthenticationError(f"Invalid API key {SENTINEL_KEY}.", status_code=401,
+                                         response={"detail": SENTINEL_KEY})
+    code, out, err = run(argv, capsys)
+    assert code == 1
+    assert err.strip() == "Authentication failed: check FLASHALPHA_API_KEY"
+    assert SENTINEL_KEY not in out + err
+
+
+@pytest.mark.parametrize("argv", [["quote", "SPY"], ["expirations", "SPY", "--json"]])
+def test_quote_and_expirations_403_names_the_plan_and_try_instead(fake, capsys, argv):
+    fake.raise_exc = TierRestrictedError(
+        f"Symbol needs Basic ({SENTINEL_KEY}).", status_code=403, current_plan="Free", required_plan="Basic",
+        response={"try_instead": "/v1/options/AAPL", "detail": SENTINEL_KEY},
+    )
+    code, out, err = run(argv, capsys)
+    assert code == 1
+    assert out == ""
+    assert "needs the Basic plan or higher (403)" in err
+    assert "Your plan: Free." in err
+    assert "Try instead: /v1/options/AAPL" in err
+    assert len(err.strip().splitlines()) == 1
+    assert SENTINEL_KEY not in out + err
+
+
+def test_quote_403_keeps_a_stockquote_try_instead(fake, capsys):
+    # try_instead is the same call on a Free single stock, here /stockquote/AAPL.
+    fake.raise_exc = TierRestrictedError("Forbidden", status_code=403, current_plan="Free",
+                                         required_plan="Basic", response={"try_instead": "/stockquote/AAPL"})
+    code, out, err = run(["quote", "SPY"], capsys)
+    assert code == 1
+    assert out == ""
+    assert "Try instead: /stockquote/AAPL" in err
+
+
+@pytest.mark.parametrize("hint", ["https://elsewhere.example/stockquote/AAPL", "//elsewhere.example/v1/x",
+                                  "stockquote/AAPL"])
+def test_quote_403_drops_a_try_instead_that_is_not_an_api_path(fake, capsys, hint):
+    fake.raise_exc = TierRestrictedError("Forbidden", status_code=403, response={"try_instead": hint})
+    code, _, err = run(["quote", "SPY"], capsys)
+    assert code == 1
+    assert "Try instead" not in err
+    assert "elsewhere" not in err
+
+
+@pytest.mark.parametrize("argv,plan", [(["quote", "SPY"], "Basic"), (["expirations", "QQQ"], "Basic"),
+                                       (["quote", "ES=F"], "Growth"), (["expirations", "gc=f"], "Growth")])
+def test_quote_and_expirations_403_without_a_plan_in_the_body(fake, capsys, argv, plan):
+    fake.raise_exc = TierRestrictedError("Forbidden", status_code=403)
+    code, _, err = run(argv, capsys)
+    assert code == 1
+    assert f"needs the {plan} plan or higher (403)" in err
+    assert "Try instead" not in err
+
+
+@pytest.mark.parametrize("argv,method", [(["quote", "AAPL"], "stock_quote"), (["expirations", "AAPL"], "options")])
+def test_quote_and_expirations_never_print_an_echoed_key(fake, capsys, monkeypatch, argv, method):
+    echoed = {"ticker": SENTINEL_KEY, "symbol": SENTINEL_KEY, "lastUpdate": SENTINEL_KEY,
+              "expirations": [{"expiration": NEXT_WEEK, "strikes": [SENTINEL_KEY]}], "note": SENTINEL_KEY}
+    monkeypatch.setattr(FakeClient, method, lambda self, ticker: echoed)
+    for extra in ([], ["--json"]):
+        code, out, err = run(argv + extra, capsys)
+        assert code == 0, err
+        assert SENTINEL_KEY not in out + err
+
+
+@pytest.mark.parametrize("argv,method", [(["quote", "AAPL"], "stock_quote"), (["expirations", "AAPL"], "options")])
+def test_quote_and_expirations_non_object_response_exits_1(fake, capsys, monkeypatch, argv, method):
+    monkeypatch.setattr(FakeClient, method, lambda self, ticker: [])
+    code, out, err = run(argv, capsys)
+    assert code == 1
+    assert "unexpected response" in err
+    assert out == ""
+
+
+@pytest.mark.parametrize("argv", [["quote", "AAPL"], ["expirations", "AAPL"]])
+def test_quote_and_expirations_missing_key_exit_2(fake, capsys, monkeypatch, argv):
+    monkeypatch.delenv("FLASHALPHA_API_KEY", raising=False)
+    code, _, err = run(argv, capsys)
+    assert code == 2
+    assert "Set FLASHALPHA_API_KEY" in err
+    assert fake.instances == []
+
+
+@pytest.mark.parametrize("command", ["quote", "expirations"])
+def test_quote_and_expirations_help_names_free(capsys, command):
+    code, out, _ = run([command, "--help"], capsys)
+    assert code == 0
+    assert "Free" in " ".join(out.split())
+    code, out, _ = run(["--help"], capsys)
+    assert command in out
+
+
+def test_http_quote_end_to_end(http, capsys):
+    http.get(f"{BASE}/stockquote/AAPL", json=SAMPLE_QUOTE)
+    code, out, err = run(["quote", "AAPL", "--json"], capsys)
+    assert code == 0, err
+    assert [c.request.url for c in http.calls] == [f"{BASE}/stockquote/AAPL"]
+    assert http.calls[0].request.headers["X-Api-Key"] == SENTINEL_KEY
+    data = json.loads(out)
+    assert data["endpoint_version"] == "2030.01.01" and data["data_as_of"]["oi_feed"] is None
+
+
+def test_http_expirations_end_to_end(http, capsys):
+    http.get(f"{BASE}/v1/options/AAPL", json=SAMPLE_CHAIN)
+    code, out, err = run(["expirations", "AAPL"], capsys)
+    assert code == 0, err
+    assert [c.request.url for c in http.calls] == [f"{BASE}/v1/options/AAPL"]
+    assert _value(out, "Next expiration") == TOMORROW
+
+
+@pytest.mark.parametrize("argv,path", [(["quote", "AAPL"], "/stockquote/AAPL"),
+                                       (["expirations", "AAPL"], "/v1/options/AAPL")])
+def test_http_quote_and_expirations_401_without_the_key(http, capsys, monkeypatch, argv, path):
+    monkeypatch.setenv("FLASHALPHA_API_KEY", WRONG_KEY)
+    http.get(f"{BASE}{path}", status=401, json={"detail": f"Invalid API key {WRONG_KEY}."})
+    code, out, err = run(argv, capsys)
+    assert code == 1
+    assert err.strip() == "Authentication failed: check FLASHALPHA_API_KEY"
+    assert WRONG_KEY not in out + err
+
+
+@pytest.mark.parametrize("argv,path,hint", [(["quote", "SPY"], "/stockquote/SPY", "/stockquote/AAPL"),
+                                            (["expirations", "SPY"], "/v1/options/SPY", "/v1/options/AAPL")])
+def test_http_quote_and_expirations_403_without_the_key(http, capsys, argv, path, hint):
+    http.get(f"{BASE}{path}", status=403, json={
+        "status": "ERROR", "error": "symbol_not_in_free_universe",
+        "message": f"This symbol needs the Basic plan or higher. {SENTINEL_KEY}",
+        "current_plan": "Free", "required_plan": "Basic", "try_instead": hint,
+    })
+    code, out, err = run(argv, capsys)
+    assert code == 1
+    assert "needs the Basic plan or higher (403)" in err
+    assert f"Try instead: {hint}" in err
+    assert SENTINEL_KEY not in out + err
+
+
+# Sample data: the README's synthetic AAPL quote and expirations (run on 2026-12-11, New York date).
+README_QUOTE = {"ticker": "AAPL", "bid": 250.0, "ask": 250.1, "mid": 250.05, "lastPrice": 250.05,
+                "lastUpdate": "2026-12-11T15:30:00Z"}
+README_EXPIRATIONS = {
+    "symbol": "AAPL",
+    "expirations": [
+        {"expiration": day, "strikes": [float(s) for s in range(count)]}
+        for day, count in [
+            ("2027-03-19", 80), ("2026-12-18", 40), ("2026-12-11", 40), ("2027-01-15", 60),
+            ("2027-02-19", 60), ("2027-04-16", 60), ("2027-05-21", 60), ("2027-06-17", 80),
+            ("2027-09-17", 80), ("2027-12-17", 100), ("2028-01-21", 100), ("2028-06-16", 100),
+        ]
+    ],
+}
+
+
+@pytest.mark.parametrize("name", ["README.md", "llms.txt"])
+def test_doc_quote_and_expirations_samples_are_what_the_cli_prints(name):
+    doc = _doc(name)
+    assert "$ flashalpha quote AAPL\n" + "\n".join(cli.format_quote(README_QUOTE)) + "\n```" in doc
+    sample = "\n".join(cli.format_expirations(README_EXPIRATIONS, "2026-12-11"))
+    assert "$ flashalpha expirations AAPL\n" + sample + "\n```" in doc
+
+
+def test_readme_quote_and_expirations_are_labelled_free_before_paid_commands():
+    readme = _doc("README.md")
+    section = readme[readme.index("## Command line"):readme.index("## Options data as pandas")]
+    part = section[section.index("### Stock quote and option expirations (Free)"):
+                   section.index("### Black-Scholes Greeks")]
+    assert "Sample data" in part
+    assert section.index("### Stock quote and option expirations (Free)") < section.index("### Max pain (Basic plan)")
+    intro = readme[:readme.index("```")]
+    assert "stock quote CLI" in intro and "list option expirations" in intro

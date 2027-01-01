@@ -5,7 +5,7 @@
 [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](https://opensource.org/licenses/MIT)
 [![CI](https://github.com/FlashAlpha-lab/flashalpha-python/actions/workflows/ci.yml/badge.svg)](https://github.com/FlashAlpha-lab/flashalpha-python/actions/workflows/ci.yml)
 
-Python client for the [FlashAlpha options analytics API](https://flashalpha.com/?utm_source=github&utm_medium=readme&utm_campaign=repo-flashalpha-python&utm_content=intro). Access a **live options screener** (filter/rank symbols by gamma exposure, VRP, IV, greeks, harvest scores, and custom formulas), real-time gamma exposure (GEX), delta exposure (DEX), vanna exposure (VEX), charm exposure (CHEX), 0DTE analytics, Black-Scholes greeks, implied volatility, volatility surfaces, dealer positioning, Kelly criterion sizing, GEX by strike and the options chain with Greeks as pandas DataFrames, and more, from Python or from the `flashalpha` command line (a GEX CLI: gamma exposure command line for key levels such as the call wall, put wall and gamma flip; a Black-Scholes Greeks and implied volatility CLI; a max pain command line; and an options flow CLI for unusual options flow). For LLM tools, `flashalpha.ai` gives OpenAI function calling and Anthropic tool use schemas for GEX, key levels, options Greeks and implied volatility, with a runner that keeps your API key out of every prompt.
+Python client for the [FlashAlpha options analytics API](https://flashalpha.com/?utm_source=github&utm_medium=readme&utm_campaign=repo-flashalpha-python&utm_content=intro). Access a **live options screener** (filter/rank symbols by gamma exposure, VRP, IV, greeks, harvest scores, and custom formulas), real-time gamma exposure (GEX), delta exposure (DEX), vanna exposure (VEX), charm exposure (CHEX), 0DTE analytics, Black-Scholes greeks, implied volatility, volatility surfaces, dealer positioning, Kelly criterion sizing, GEX by strike and the options chain with Greeks as pandas DataFrames, and more, from Python or from the `flashalpha` command line (a GEX CLI: gamma exposure command line for key levels such as the call wall, put wall and gamma flip; a stock quote CLI for bid, ask, mid and spread; a command to list option expirations with the next expiry; a Black-Scholes Greeks and implied volatility CLI; a max pain command line; and an options flow CLI for unusual options flow). For LLM tools, `flashalpha.ai` gives OpenAI function calling and Anthropic tool use schemas for GEX, key levels, options Greeks and implied volatility, with a runner that keeps your API key out of every prompt.
 
 > 🔑 **[Get a free API key at flashalpha.com →](https://flashalpha.com/?utm_source=github&utm_medium=readme&utm_campaign=repo-flashalpha-python&utm_content=intro)** · 📚 [API documentation](https://flashalpha.com/docs/lab-api-overview?utm_source=github&utm_medium=readme&utm_campaign=repo-flashalpha-python&utm_content=intro) · 💹 [FlashAlpha options analytics API](https://flashalpha.com/?utm_source=github&utm_medium=readme&utm_campaign=repo-flashalpha-python&utm_content=intro)
 
@@ -114,7 +114,7 @@ Get your free API key at [flashalpha.com](https://flashalpha.com/?utm_source=git
 
 ## Command line
 
-The package installs a `flashalpha` command: a gamma exposure (GEX) command line tool that prints the key dealer positioning levels (call wall, put wall, gamma flip, max gamma strikes, highest OI strike, 0DTE magnet) and GEX by strike for one expiry, as text or JSON. Use it as a GEX CLI to look up the call wall and put wall from the shell. It also prints Black-Scholes options Greeks, implied volatility and your request quota (Free), max pain (Basic plan) and unusual options flow (Alpha plan). It is built on this SDK.
+The package installs a `flashalpha` command: a gamma exposure (GEX) command line tool that prints the key dealer positioning levels (call wall, put wall, gamma flip, max gamma strikes, highest OI strike, 0DTE magnet) and GEX by strike for one expiry, as text or JSON. Use it as a GEX CLI to look up the call wall and put wall from the shell. It also prints a stock quote (bid, ask, mid, spread), lists option expirations with the next expiry, and prints Black-Scholes options Greeks, implied volatility and your request quota (Free), max pain (Basic plan) and unusual options flow (Alpha plan). It is built on this SDK.
 
 ```bash
 pip install flashalpha
@@ -163,6 +163,63 @@ As of:            2026-12-11T15:30:00Z
 - In Python, `flashalpha.cli.main(argv)` returns the exit code, and `flashalpha.cli.next_expiration(fa.options("AAPL"))` returns the expiry that `gex --expiration next` uses.
 
 The Free plan has 5 requests a day. A same-day expiry and full-chain GEX (no expiry filter) need Growth, and ETFs such as SPY, and index symbols, need Basic or higher.
+
+### Stock quote and option expirations (Free)
+
+`quote` is a stock quote CLI and `expirations` lists option expirations. Both run on a Free key for single stocks such as AAPL, 1 request each. `expirations` shows the valid expiry that `flashalpha gex AAPL --expiration YYYY-MM-DD` needs on a Free key.
+
+```bash
+flashalpha quote AAPL
+flashalpha expirations AAPL
+```
+
+The output below is Sample data: synthetic round numbers and dates, not market data, with `expirations` run on 2026-12-11 (New York date). Your key prints values in the same layout.
+
+```text
+$ flashalpha quote AAPL
+Symbol:      AAPL
+Bid:         250.00
+Ask:         250.10
+Mid:         250.05
+Spread:      0.10
+Last update: 2026-12-11T15:30:00Z
+Note: lastPrice equals mid on this path; it is not a last-trade price. Outside trading hours the quote can be from an earlier session.
+```
+
+```text
+$ flashalpha expirations AAPL
+Symbol:          AAPL
+Next expiration: 2026-12-18
+
+12 expirations listed, earliest first:
+2026-12-11    40 strikes
+2026-12-18    40 strikes
+2027-01-15    60 strikes
+2027-02-19    60 strikes
+2027-03-19    80 strikes
+2027-04-16    60 strikes
+2027-05-21    60 strikes
+2027-06-17    80 strikes
+2027-09-17    80 strikes
+2027-12-17   100 strikes
+... 2 more (use --all)
+```
+
+- `flashalpha quote SYMBOL [--json]` calls `GET /stockquote/{ticker}` and prints `ticker`, `bid`, `ask`, `mid`, the spread (`ask` minus `bid`, `n/a` when a side is null) and `lastUpdate`, the quote timestamp. `lastPrice` equals `mid` on this path, so the text output leaves it out. `--json` prints the API object as returned, `endpoint_version` and `data_as_of` included.
+- `flashalpha expirations SYMBOL [--all] [--json]` calls `GET /v1/options/{ticker}`. `Next expiration` is the earliest listed expiry strictly after today's New York date, the same one `gex --expiration next` picks (`none after today` when there is none). Then the first 10 listed expirations in ascending order, each with its strike count; `--all` lists every one. `--json` prints the API object as returned. With no expiration listed it prints `No expirations listed for SYMBOL` and exits 1.
+- A SYMBOL must be 1 to 12 letters, digits or `. ^ = -` (AAPL, BRK.B). Anything else, a space inside included, exits 2 before any request.
+- In Python, the same lines come back as lists of strings. The second argument of `format_expirations` is a `yyyy-MM-dd` New York date, a `date`, or a `datetime` (read in New York):
+
+```python
+from datetime import datetime, timezone
+
+from flashalpha import FlashAlpha
+from flashalpha.cli import format_expirations, format_quote
+
+fa = FlashAlpha("YOUR_API_KEY")
+print("\n".join(format_quote(fa.stock_quote("AAPL"))))
+print("\n".join(format_expirations(fa.options("AAPL"), datetime.now(timezone.utc))))
+```
 
 ### Black-Scholes Greeks, implied volatility and your quota (Free)
 
@@ -292,7 +349,7 @@ As of:               2026-12-11T16:30:00Z
 - The summary prints `flow_direction` (`no_flow`, `neutral`, `amplifying`, `dampening` or `regime_flip`), `live_gex`, `flow_gex_pct_shift` as the API sends it, a fraction, then the same value in percent (`0.05 (5.00%)`; `n/a` when it is null, because settled GEX was zero), `contracts_with_flow` and `contracts_total`.
 - A key on a lower plan exits 1 with one line that names the plan, for example `error: this request needs the Alpha plan or higher (403). Your plan: Free. Plans: https://flashalpha.com`.
 
-The key is read only from `FLASHALPHA_API_KEY`. There is no `--api-key` flag, and the key is never printed. Exit codes: `0` success; `1` API or network error, with one line on stderr (`Authentication failed: check FLASHALPHA_API_KEY` for a 401, the plan for a 403 with the API's `try_instead` hint when it sends one, the IV text above for an `iv` 422, the API message for 404 and 429); `2` usage error (including a number out of range), missing key (`Set FLASHALPHA_API_KEY (get a free key at https://flashalpha.com)`), or no listed expiration after today for `--expiration next`. Docs: [flashalpha.com/docs](https://flashalpha.com/docs).
+The key is read only from `FLASHALPHA_API_KEY`. There is no `--api-key` flag, and the key is never printed. Exit codes: `0` success; `1` API or network error, with one line on stderr (`Authentication failed: check FLASHALPHA_API_KEY` for a 401, the plan for a 403 with the API's `try_instead` hint when it sends one, the IV text above for an `iv` 422, the API message for 404 and 429, `No expirations listed for SYMBOL` for `expirations`); `2` usage error (including a number out of range or a malformed SYMBOL for `quote` and `expirations`), missing key (`Set FLASHALPHA_API_KEY (get a free key at https://flashalpha.com)`), or no listed expiration after today for `--expiration next`. Docs: [flashalpha.com/docs](https://flashalpha.com/docs).
 
 ## LLM function calling without a framework (OpenAI, Anthropic)
 
